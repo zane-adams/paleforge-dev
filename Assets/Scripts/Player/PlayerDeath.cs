@@ -14,6 +14,8 @@ public class PlayerDeath : MonoBehaviour
     public bool resetCreatures = true;
     [Tooltip("Rebuild every smashed BreakableWall on respawn.")]
     public bool resetWalls = true;
+    [Tooltip("Close every Door on respawn.")]
+    public bool resetDoors = true;
 
     [Header("Input")]
     public InputAction retryAction = new InputAction("Retry", InputActionType.Button, "<Keyboard>/enter");
@@ -159,6 +161,10 @@ public class PlayerDeath : MonoBehaviour
         if (resetWalls)
             foreach (BreakableWall wall in FindObjectsByType<BreakableWall>(FindObjectsSortMode.None))
                 wall.Restore();
+
+        if (resetDoors)
+            foreach (Door door in FindObjectsByType<Door>(FindObjectsSortMode.None))
+                door.ResetClosed();
 
         yield return Wait(0.2f);
 

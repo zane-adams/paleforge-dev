@@ -10,7 +10,7 @@ using Random = UnityEngine.Random;
 [RequireComponent(typeof(NavMeshAgent))]
 public class CreatureAI : MonoBehaviour
 {
-    public enum State { Wander, Chase, Attack, SmashWall, InspectWall, Investigate, Search, WaitForPlayer }
+    public enum State { Wander, Chase, Attack, SmashWall, InspectWall, BlastDoor, Investigate, Search, WaitForPlayer }
 
     [Serializable]
     public class AttackMove
@@ -77,6 +77,32 @@ public class CreatureAI : MonoBehaviour
     public AudioClip confusedSound;
     [Range(0f, 1f)] public float confusedVolume = 1f;
 
+    [Header("Doors")]
+    [Tooltip("How close a closed door ahead of it must be to open (or blast) it.")]
+    public float doorReach = 1.6f;
+    [Tooltip("Attack animation used to blast doors open while chasing (AttackIndex).")]
+    public int doorBlastAttackIndex = 0;
+    [Tooltip("Seconds into the blast animation when the door flies open.")]
+    public float doorBlastHitTime = 0.3f;
+    [Tooltip("Total length of the blast before it moves on.")]
+    public float doorBlastDuration = 0.8f;
+
+    [Header("Ducking (procedural)")]
+    public bool duckUnderDoorways = true;
+    [Tooltip("Height of the top of its head when standing, measured from its feet.")]
+    public float creatureHeight = 2.4f;
+    [Tooltip("Gap it wants between its head and the top of the doorway.")]
+    public float headClearance = 0.1f;
+    [Tooltip("How much height a full duck takes off. Deeper for lower doorways, none for tall ones.")]
+    public float maxDuckDepth = 0.8f;
+    [Tooltip("Any doorway that needs a duck at all gets at least this much, so it commits to it.")]
+    [Range(0f, 1f)] public float minDuck = 0.6f;
+    [Tooltip("Starts ducking this far before the doorway.")]
+    public float duckStartDistance = 2f;
+    public float duckBlendSpeed = 8f;
+    [Tooltip("Speed multiplier at full duck.")]
+    [Range(0.2f, 1f)] public float duckSpeedMultiplier = 0.6f;
+
     [Header("Wall Smashing")]
     [Tooltip("Smash BreakableWalls between it and a visible player when there's no reasonable way around.")]
     public bool canSmashWalls = true;
@@ -86,8 +112,8 @@ public class CreatureAI : MonoBehaviour
     public float smashHitTime = 0.4f;
     [Tooltip("Total length of the smash before it moves again.")]
     public float smashDuration = 1.1f;
-    [Tooltip("Smash if the walk around is longer than the straight distance times this.")]
-    public float detourFactor = 1.6f;
+    [Tooltip("Only smash through if it's at least this many metres shorter than walking around.")]
+    public float minShortcutSaving = 2f;
     [Tooltip("Ignore breakables farther away than this.")]
     public float maxSmashDistance = 15f;
     [Tooltip("Breakables within this distance of the route (or of where a blocked path ends) count as in the way.")]
@@ -139,11 +165,17 @@ public class CreatureAI : MonoBehaviour
     private float stateTimer, waitTimer, repathTimer;
     private bool canSee;
 
+    private Door targetDoor;
+    private ProceduralDuck duck;
+    private float duckAmount;
+    private float baseSpeed = 1.5f;
+
     private BreakableWall targetWall;
     private bool smashing;
     private NavMeshPath pathBuffer;
     private bool lastPathPartial;
     private Vector3 lastPathEnd;
+    private float lastPathLength;
 
     private bool inspecting;
     private float inspectCheckTimer;
@@ -172,6 +204,12 @@ public class CreatureAI : MonoBehaviour
 
         if (!animator) animator = GetComponentInChildren<Animator>();
         if (animator) animator.applyRootMotion = false; // the agent moves the creature
+
+        if (animator && duckUnderDoorways)
+        {
+            duck = animator.GetComponent<ProceduralDuck>();
+            if (!duck) duck = animator.gameObject.AddComponent<ProceduralDuck>();
+        }
     }
 
     void Start()
@@ -219,6 +257,8 @@ public class CreatureAI : MonoBehaviour
         nextAttackTime = 0f;
         canSee = false;
         targetWall = null;
+        targetDoor = null;
+        duckAmount = 0f;
 
         confusedUntil = 0f;
         if (animator)
@@ -266,9 +306,32 @@ public class CreatureAI : MonoBehaviour
             }
         }
 
+        // closed door right ahead: blast it while pursuing, otherwise just push it open
+        bool busy = state == State.BlastDoor || state == State.Attack || state == State.WaitForPlayer
+                    || (state == State.SmashWall && smashing);
+        if (!busy)
+        {
+            Door door = FindClosedDoorAhead();
+            if (door)
+            {
+                bool pursuing = state == State.Chase
+                                || (state == State.Investigate && Time.time - lastSeenTime < 10f);
+                if (pursuing)
+                {
+                    targetDoor = door;
+                    EnterState(State.BlastDoor);
+                }
+                else
+                {
+                    door.Open(door.Center - transform.position, 0.6f);
+                }
+            }
+        }
+
         switch (state)
         {
             case State.Chase: UpdateChase(dt); break;
+            case State.BlastDoor: UpdateBlastDoor(dt); break;
             case State.Attack: UpdateAttack(dt); break;
             case State.SmashWall: UpdateSmashWall(dt); break;
             case State.InspectWall: UpdateInspectWall(dt); break;
@@ -278,6 +341,7 @@ public class CreatureAI : MonoBehaviour
             case State.Wander: Roam(home, wanderRadius, wanderPause, dt); break;
         }
 
+        UpdateDuck(dt);
         UpdateRotation(dt);
         UpdateAnimator(dt);
     }
@@ -310,13 +374,13 @@ public class CreatureAI : MonoBehaviour
         switch (next)
         {
             case State.Wander:
-                agent.speed = wanderSpeed;
+                baseSpeed = wanderSpeed;
                 agent.stoppingDistance = 0.3f;
                 agent.ResetPath();
                 break;
 
             case State.Chase:
-                agent.speed = chaseSpeed;
+                baseSpeed = chaseSpeed;
                 agent.stoppingDistance = attackRange * 0.6f; // get inside attack range
                 break;
 
@@ -335,7 +399,7 @@ public class CreatureAI : MonoBehaviour
                 break;
 
             case State.SmashWall:
-                agent.speed = chaseSpeed;
+                baseSpeed = chaseSpeed;
                 agent.stoppingDistance = 0.2f;
                 smashing = false;
                 hitDone = false;
@@ -343,8 +407,20 @@ public class CreatureAI : MonoBehaviour
                 if (targetWall) agent.SetDestination(targetWall.GetSmashPosition(transform.position));
                 break;
 
+            case State.BlastDoor:
+                agent.ResetPath();
+                agent.velocity = Vector3.zero;
+                stateTimer = 0f;
+                hitDone = false;
+                if (animator)
+                {
+                    animator.SetInteger(AttackIndexHash, doorBlastAttackIndex);
+                    animator.SetTrigger(AttackHash);
+                }
+                break;
+
             case State.InspectWall:
-                agent.speed = searchSpeed;
+                baseSpeed = searchSpeed;
                 agent.stoppingDistance = 0.2f;
                 inspecting = false;
                 stateTimer = 0f;
@@ -362,13 +438,13 @@ public class CreatureAI : MonoBehaviour
                 break;
 
             case State.Investigate:
-                agent.speed = searchSpeed;
+                baseSpeed = searchSpeed;
                 agent.stoppingDistance = 0.5f;
                 agent.SetDestination(lastKnownPos);
                 break;
 
             case State.Search:
-                agent.speed = searchSpeed;
+                baseSpeed = searchSpeed;
                 agent.stoppingDistance = 0.5f;
                 stateTimer = searchDuration;
                 agent.ResetPath();
@@ -522,9 +598,9 @@ public class CreatureAI : MonoBehaviour
             lastSeenTime = Time.time;
             lastKnownPos = player.position;
 
-            if (IsPathBlocked(player.position))
+            if (ShouldSmashThrough(targetWall, player.position))
             {
-                EnterState(State.SmashWall); // no way around: through it
+                EnterState(State.SmashWall); // quicker (or only) way to the player
             }
             else
             {
@@ -596,6 +672,82 @@ public class CreatureAI : MonoBehaviour
     }
 
     // After a smash: keep chasing if the player was seen recently, otherwise go check the last known spot.
+    // Stop, wind up, and blow the door open away from itself, then carry on the chase.
+    private void UpdateBlastDoor(float dt)
+    {
+        stateTimer += dt;
+
+        if (!hitDone && targetDoor && stateTimer >= doorBlastHitTime)
+        {
+            hitDone = true;
+            targetDoor.Blast(targetDoor.Center - transform.position);
+        }
+
+        if (stateTimer >= doorBlastDuration || !targetDoor)
+        {
+            targetDoor = null;
+            ResumeChase();
+        }
+    }
+
+    // Nearest closed door just ahead in the direction it's heading.
+    private Door FindClosedDoorAhead()
+    {
+        Vector3 heading = agent.desiredVelocity;
+        heading.y = 0f;
+        if (heading.sqrMagnitude < 0.04f) return null;
+
+        Door best = null;
+        float bestDist = doorReach;
+        foreach (Door d in Door.All)
+        {
+            if (!d || d.IsOpen) continue;
+
+            Vector3 to = d.Center - transform.position;
+            to.y = 0f;
+            float dist = to.magnitude;
+            if (dist > bestDist) continue;
+            if (dist > 0.3f && Vector3.Angle(heading, to) > 60f) continue;
+
+            best = d;
+            bestDist = dist;
+        }
+        return best;
+    }
+
+    // Duck by however much the nearest doorway needs, fading in as it approaches.
+    private void UpdateDuck(float dt)
+    {
+        float target = 0f;
+
+        if (duckUnderDoorways && duck)
+        {
+            foreach (Door d in Door.All)
+            {
+                if (!d) continue;
+
+                Vector3 off = transform.position - d.Center;
+                float across = Mathf.Abs(Vector3.Dot(off, d.Right));
+                if (across > d.Width * 0.5f + 0.6f) continue; // not lined up with this doorway
+
+                float along = Mathf.Abs(Vector3.Dot(off, d.Forward));
+                float t = Mathf.Clamp01((along - 0.3f) / Mathf.Max(duckStartDistance - 0.3f, 0.01f));
+                float proximity = 1f - t * t * (3f - 2f * t);
+                if (proximity <= 0f) continue;
+
+                float opening = d.TopY - transform.position.y;
+                float need = Mathf.Clamp01((creatureHeight + headClearance - opening) / Mathf.Max(maxDuckDepth, 0.01f));
+                if (need > 0f) need = Mathf.Max(need, minDuck);
+                target = Mathf.Max(target, need * proximity);
+            }
+        }
+
+        duckAmount = Mathf.Lerp(duckAmount, target, 1f - Mathf.Exp(-duckBlendSpeed * dt));
+        if (duck) duck.amount = duckAmount;
+
+        agent.speed = baseSpeed * Mathf.Lerp(1f, duckSpeedMultiplier, duckAmount);
+    }
+
     private void ResumeChase()
     {
         targetWall = null;
@@ -624,24 +776,51 @@ public class CreatureAI : MonoBehaviour
         return true;
     }
 
-    // Returns the breakable to smash if the way to target is blocked or a long detour, else null.
+    // Picks the breakable that gives the shortest way to target, counting the time spent smashing.
+    // Returns null if walking around is already about as quick.
     private BreakableWall FindWallToSmash(Vector3 target)
     {
-        if (BreakableWall.All.Count == 0 || !IsPathBlocked(target)) return null;
+        if (BreakableWall.All.Count == 0) return null;
 
-        // 1. something it can see the player through
+        Vector3 from = transform.position;
+        bool blocked = IsPathBlocked(target);
+        float current = blocked ? float.PositiveInfinity : lastPathLength;
+        float smashCost = SmashCostMetres();
+
+        // 1. shortest route through any single breakable
+        BreakableWall best = null;
+        float bestTotal = current - minShortcutSaving;
+
+        foreach (BreakableWall w in BreakableWall.All)
+        {
+            if (!w || w.IsBroken) continue;
+
+            Vector3 wp = w.ClosestPoint(from);
+            float toWall = FlatDistance(from, wp);
+            if (toWall > maxSmashDistance) continue;
+
+            // even a straight line through it can't beat the current route: skip the path maths
+            if (toWall + FlatDistance(wp, target) + smashCost >= bestTotal) continue;
+
+            if (ShortcutLength(w, from, target, out float via) && via + smashCost < bestTotal)
+            {
+                best = w;
+                bestTotal = via + smashCost;
+            }
+        }
+        if (best) return best;
+        if (!blocked) return null;
+
+        // 2. no route at all (the player squeezed somewhere it can't follow):
+        //    smash what it sees them through, or whatever sits on the way
         if (canSee)
         {
             BreakableWall seen = FindBlockingWall();
-            if (seen && FlatDistance(transform.position, seen.ClosestPoint(transform.position)) <= maxSmashDistance)
+            if (seen && FlatDistance(from, seen.ClosestPoint(from)) <= maxSmashDistance)
                 return seen;
         }
 
-        // 2. crates or walls sitting on the route, or where the blocked path gives out
-        Vector3 from = transform.position;
-        BreakableWall best = null;
         float bestDist = float.MaxValue;
-
         foreach (BreakableWall w in BreakableWall.All)
         {
             if (!w || w.IsBroken) continue;
@@ -662,6 +841,52 @@ public class CreatureAI : MonoBehaviour
         }
         return best;
     }
+
+    // Used when inspecting: smash this wall if it's the quicker (or only) way to target.
+    private bool ShouldSmashThrough(BreakableWall wall, Vector3 target)
+    {
+        bool blocked = IsPathBlocked(target);
+        if (blocked) return true;
+
+        float current = lastPathLength;
+        return ShortcutLength(wall, transform.position, target, out float via)
+               && via + SmashCostMetres() < current - minShortcutSaving;
+    }
+
+    // Walking distance: here -> this side of the wall -> through -> far side -> target.
+    private bool ShortcutLength(BreakableWall wall, Vector3 from, Vector3 target, out float total)
+    {
+        total = float.PositiveInfinity;
+
+        Vector3 near = wall.GetSmashPosition(from);
+        Vector3 far = wall.GetSmashPosition(target);
+        if (FlatDistance(near, far) < 0.5f) return false; // wall isn't between us and the target
+
+        float a = PathLength(from, near);
+        if (float.IsInfinity(a)) return false;
+        float b = PathLength(far, target);
+        if (float.IsInfinity(b)) return false;
+
+        total = a + FlatDistance(near, far) + b;
+        return true;
+    }
+
+    // Length of a complete NavMesh path, or infinity if there isn't one.
+    private float PathLength(Vector3 a, Vector3 b)
+    {
+        if (pathBuffer == null) pathBuffer = new NavMeshPath();
+        if (!NavMesh.SamplePosition(b, out NavMeshHit hit, 2.5f, agent.areaMask)) return float.PositiveInfinity;
+        if (!NavMesh.CalculatePath(a, hit.position, agent.areaMask, pathBuffer)) return float.PositiveInfinity;
+        if (pathBuffer.status != NavMeshPathStatus.PathComplete) return float.PositiveInfinity;
+
+        float length = 0f;
+        Vector3[] corners = pathBuffer.corners;
+        for (int i = 1; i < corners.Length; i++) length += Vector3.Distance(corners[i - 1], corners[i]);
+        return length;
+    }
+
+    // Time spent smashing, expressed as the distance it could have run instead.
+    private float SmashCostMetres() => smashDuration * chaseSpeed;
 
     static float FlatDistance(Vector3 a, Vector3 b)
     {
@@ -703,11 +928,12 @@ public class CreatureAI : MonoBehaviour
         return best;
     }
 
-    // True if there's no full path to target, or only a long detour.
-    // Also records where a partial path gives out (usually right at the blockage).
+    // True if there's no complete path to target. Records the path length when there is one,
+    // and where a partial path gives out (usually right at the blockage) when there isn't.
     private bool IsPathBlocked(Vector3 target)
     {
         lastPathPartial = false;
+        lastPathLength = float.PositiveInfinity;
         if (pathBuffer == null) pathBuffer = new NavMeshPath();
 
         // the player can stand where the creature's NavMesh doesn't reach, so search wide
@@ -724,9 +950,8 @@ public class CreatureAI : MonoBehaviour
 
         float length = 0f;
         for (int i = 1; i < corners.Length; i++) length += Vector3.Distance(corners[i - 1], corners[i]);
-
-        float direct = Vector3.Distance(transform.position, hit.position);
-        return length > direct * detourFactor + 3f;
+        lastPathLength = length;
+        return false;
     }
 
     private bool PlayerInReach(float range, float angle)
@@ -843,6 +1068,15 @@ public class CreatureAI : MonoBehaviour
         Vector3 lookDir;
 
         bool nearWall = !agent.hasPath || agent.remainingDistance < 1.5f;
+        if (state == State.BlastDoor && targetDoor)
+        {
+            Vector3 toDoor = targetDoor.Center - transform.position;
+            toDoor.y = 0f;
+            if (toDoor.sqrMagnitude > 0.01f)
+                transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(toDoor), turnSpeed * dt);
+            return;
+        }
+
         if (targetWall && ((state == State.SmashWall && (smashing || nearWall)) ||
                            (state == State.InspectWall && (inspecting || nearWall))))
             lookDir = targetWall.ClosestPoint(transform.position) - transform.position; // square up to the wall

@@ -67,6 +67,7 @@ public class CreatureAnimatorBuilder : ScriptableWizard
             BuildLocomotion(controller);
         }
 
+        EnableIKPass(controller); // lets ProceduralDuck bend the knees
         BuildAttacks(controller);
         BuildReaction(controller, "Confused", confused, true);
 
@@ -187,6 +188,13 @@ public class CreatureAnimatorBuilder : ScriptableWizard
             cut.hasExitTime = false;
             cut.duration = 0.15f;
         }
+    }
+
+    static void EnableIKPass(AnimatorController controller)
+    {
+        AnimatorControllerLayer[] layers = controller.layers;
+        layers[0].iKPass = true;
+        controller.layers = layers;
     }
 
     static void Add(BlendTree tree, AnimationClip clip, Vector2 position)

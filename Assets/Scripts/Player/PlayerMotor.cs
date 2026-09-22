@@ -22,6 +22,9 @@ public class PlayerMotor : MonoBehaviour
 
     [HideInInspector] public float currentSpeed;
 
+    /// <summary>Where the player is trying to move this frame (world space, m/s), even if blocked.</summary>
+    public Vector3 DesiredVelocity { get; private set; }
+
     /// <summary>0 = standing, 1 = fully crouched (eased).</summary>
     public float CrouchAmount { get; private set; }
     public bool IsCrouching => crouchRaw > 0.5f;
@@ -79,6 +82,7 @@ public class PlayerMotor : MonoBehaviour
 
         // intended horizontal speed, independent of frame timing
         currentSpeed = Mathf.Clamp01(input.magnitude) * moveSpeed;
+        DesiredVelocity = transform.TransformDirection(moveDirection) * moveSpeed;
 
         controller.Move(transform.TransformDirection(moveDirection) * moveSpeed * Time.deltaTime);
         playerVelocity.y += gravity * Time.deltaTime;
