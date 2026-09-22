@@ -1,4 +1,4 @@
-# Survival Horror Learning
+# Asylum Zero
 
 > **Hey, quick favor before you dive in!** Please give this README a read before you start working or changing anything. It covers setup, how we use Git, and working in your own scene so nobody's work gets overwritten. It only takes a few minutes and will save us all some headaches. Thanks!
 
