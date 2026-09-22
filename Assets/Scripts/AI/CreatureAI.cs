@@ -65,6 +65,18 @@ public class CreatureAI : MonoBehaviour
     [Tooltip("Seconds it keeps staring after the player is fully up, before chasing again.")]
     public float resumeDelay = 1f;
 
+    [Header("Confused (while searching)")]
+    [Tooltip("Chance to play the confused animation each time it stops while searching.")]
+    [Range(0f, 1f)] public float confusedChance = 0.7f;
+    [Tooltip("Chance to play it on reaching the player's last known position and finding nothing.")]
+    [Range(0f, 1f)] public float arrivalConfusedChance = 0.9f;
+    [Tooltip("Confused length in seconds (about the clip length).")]
+    public float confusedDuration = 2.5f;
+    [Tooltip("Minimum seconds between confused animations.")]
+    public float confusedCooldown = 2f;
+    public AudioClip confusedSound;
+    [Range(0f, 1f)] public float confusedVolume = 1f;
+
     [Header("Wall Smashing")]
     [Tooltip("Smash BreakableWalls between it and a visible player when there's no reasonable way around.")]
     public bool canSmashWalls = true;
@@ -138,6 +150,9 @@ public class CreatureAI : MonoBehaviour
     private State inspectReturnState;
     private readonly Dictionary<BreakableWall, float> lastInspected = new Dictionary<BreakableWall, float>();
 
+    private float confusedUntil, nextConfusedTime;
+    private bool hasConfused, hasInterrupt;
+
     private AttackMove currentAttack;
     private float nextAttackTime;
     private bool hitDone, hitLanded;
@@ -147,6 +162,8 @@ public class CreatureAI : MonoBehaviour
     private static readonly int AnimSpeedHash = Animator.StringToHash("AnimSpeed");
     private static readonly int AttackHash = Animator.StringToHash("Attack");
     private static readonly int AttackIndexHash = Animator.StringToHash("AttackIndex");
+    private static readonly int ConfusedHash = Animator.StringToHash("Confused");
+    private static readonly int InterruptHash = Animator.StringToHash("Interrupt");
 
     void Awake()
     {
@@ -176,6 +193,16 @@ public class CreatureAI : MonoBehaviour
         if (!agent.isOnNavMesh)
             Debug.LogWarning($"{name} is not near a NavMesh. Bake one under it.", this);
 
+        // only use reactions the Animator actually has
+        if (animator)
+        {
+            foreach (AnimatorControllerParameter p in animator.parameters)
+            {
+                if (p.nameHash == ConfusedHash) hasConfused = true;
+                if (p.nameHash == InterruptHash) hasInterrupt = true;
+            }
+        }
+
         home = transform.position;
         homeRotation = transform.rotation;
         EnterState(State.Wander);
@@ -193,9 +220,11 @@ public class CreatureAI : MonoBehaviour
         canSee = false;
         targetWall = null;
 
+        confusedUntil = 0f;
         if (animator)
         {
             animator.ResetTrigger(AttackHash);
+            if (hasConfused) animator.ResetTrigger(ConfusedHash);
             animator.SetFloat(MoveXHash, 0f);
             animator.SetFloat(MoveZHash, 0f);
         }
@@ -218,7 +247,7 @@ public class CreatureAI : MonoBehaviour
         }
 
         // now and then, go check a wall near the player
-        if (canInspectWalls && (state == State.Wander || state == State.Search))
+        if (canInspectWalls && (state == State.Wander || state == State.Search) && Time.time >= confusedUntil)
         {
             inspectCheckTimer -= dt;
             if (inspectCheckTimer <= 0f)
@@ -265,6 +294,13 @@ public class CreatureAI : MonoBehaviour
 
     private void EnterState(State next)
     {
+        // leaving mid-confusion (spotted the player): cut the animation short
+        if (confusedUntil > Time.time && next != State.Search)
+        {
+            confusedUntil = 0f;
+            if (animator && hasInterrupt) animator.SetTrigger(InterruptHash);
+        }
+
         state = next;
         waitTimer = 0f;
         repathTimer = 0f;
@@ -552,7 +588,11 @@ public class CreatureAI : MonoBehaviour
     // Investigating is not pursuit, so no smashing here: blocked routes just end the walk.
     private void UpdateInvestigate(float dt)
     {
-        if (Arrived()) EnterState(State.Search);
+        if (Arrived())
+        {
+            EnterState(State.Search);
+            TryConfused(arrivalConfusedChance); // got there and the player's gone
+        }
     }
 
     // After a smash: keep chasing if the player was seen recently, otherwise go check the last known spot.
@@ -715,7 +755,7 @@ public class CreatureAI : MonoBehaviour
     private void UpdateSearch(float dt)
     {
         stateTimer -= dt;
-        if (stateTimer <= 0f)
+        if (stateTimer <= 0f && Time.time >= confusedUntil) // let the confused animation finish
         {
             EnterState(State.Wander);
             return;
@@ -737,7 +777,22 @@ public class CreatureAI : MonoBehaviour
         else
         {
             waitTimer = Random.Range(pause.x, pause.y);
+            if (state == State.Search) TryConfused(confusedChance);
         }
+    }
+
+    // Sometimes, when it stops while searching, it looks around confused.
+    private void TryConfused(float chance)
+    {
+        if (Time.time < nextConfusedTime || Random.value >= chance) return;
+        if (!(animator && hasConfused) && !confusedSound) return;
+
+        confusedUntil = Time.time + confusedDuration;
+        nextConfusedTime = Time.time + confusedCooldown;
+        waitTimer = Mathf.Max(waitTimer, confusedDuration); // stay put for the whole animation
+
+        if (animator && hasConfused) animator.SetTrigger(ConfusedHash);
+        if (confusedSound) AudioSource.PlayClipAtPoint(confusedSound, transform.position + Vector3.up * eyeHeight, confusedVolume);
     }
 
     // ---------------- Senses ----------------

@@ -27,6 +27,10 @@ public class CreatureAnimatorBuilder : ScriptableWizard
     [Header("Attacks (order matches CreatureAI > Attacks)")]
     public AnimationClip[] attacks;
 
+    [Header("Reactions")]
+    [Tooltip("Played now and then while searching.")]
+    public AnimationClip confused;
+
     const float D = 0.7071f; // diagonal position on the unit circle
 
     [MenuItem("Tools/Creature/Build Locomotion Animator")]
@@ -39,8 +43,8 @@ public class CreatureAnimatorBuilder : ScriptableWizard
     {
         if (addToExisting)
         {
-            isValid = attacks != null && attacks.Length > 0;
-            errorString = isValid ? "" : "Add at least one attack clip.";
+            isValid = (attacks != null && attacks.Length > 0) || confused;
+            errorString = isValid ? "" : "Add at least one attack or confused clip.";
         }
         else
         {
@@ -64,6 +68,7 @@ public class CreatureAnimatorBuilder : ScriptableWizard
         }
 
         BuildAttacks(controller);
+        BuildReaction(controller, "Confused", confused, true);
 
         EditorUtility.SetDirty(controller);
         AssetDatabase.SaveAssets();
@@ -93,15 +98,15 @@ public class CreatureAnimatorBuilder : ScriptableWizard
         tree.blendParameter = "MoveX";
         tree.blendParameterY = "MoveZ";
 
-        Add(tree, idle,          new Vector2(0f, 0f));
-        Add(tree, forward,       new Vector2(0f, 1f));
-        Add(tree, forwardRight,  new Vector2(D, D));
-        Add(tree, right,         new Vector2(1f, 0f));
+        Add(tree, idle, new Vector2(0f, 0f));
+        Add(tree, forward, new Vector2(0f, 1f));
+        Add(tree, forwardRight, new Vector2(D, D));
+        Add(tree, right, new Vector2(1f, 0f));
         Add(tree, backwardRight, new Vector2(D, -D));
-        Add(tree, backward,      new Vector2(0f, -1f));
-        Add(tree, backwardLeft,  new Vector2(-D, -D));
-        Add(tree, left,          new Vector2(-1f, 0f));
-        Add(tree, forwardLeft,   new Vector2(-D, D));
+        Add(tree, backward, new Vector2(0f, -1f));
+        Add(tree, backwardLeft, new Vector2(-D, -D));
+        Add(tree, left, new Vector2(-1f, 0f));
+        Add(tree, forwardLeft, new Vector2(-D, D));
     }
 
     // Any State -> Attack i (when Attack trigger fires and AttackIndex == i) -> back to Locomotion.
@@ -141,6 +146,46 @@ public class CreatureAnimatorBuilder : ScriptableWizard
                 exit.exitTime = 0.9f;
                 exit.duration = 0.15f;
             }
+        }
+    }
+
+    // Any State -> reaction (on its trigger) -> back to Locomotion.
+    // Interruptible reactions also snap back to Locomotion on the Interrupt trigger.
+    void BuildReaction(AnimatorController controller, string name, AnimationClip clip, bool interruptible)
+    {
+        if (!clip) return;
+
+        EnsureParam(controller, name, AnimatorControllerParameterType.Trigger);
+        if (interruptible) EnsureParam(controller, "Interrupt", AnimatorControllerParameterType.Trigger);
+
+        AnimatorStateMachine sm = controller.layers[0].stateMachine;
+        AnimatorState locomotion = sm.defaultState;
+
+        foreach (ChildAnimatorState existing in sm.states)
+            if (existing.state.name == name) sm.RemoveState(existing.state);
+
+        AnimatorState state = sm.AddState(name, new Vector3(500f, -120f - (interruptible ? 60f : 0f), 0f));
+        state.motion = clip;
+
+        AnimatorStateTransition enter = sm.AddAnyStateTransition(state);
+        enter.AddCondition(AnimatorConditionMode.If, 0f, name);
+        enter.hasExitTime = false;
+        enter.duration = 0.15f;
+        enter.canTransitionToSelf = false;
+
+        if (!locomotion) return;
+
+        AnimatorStateTransition exit = state.AddTransition(locomotion);
+        exit.hasExitTime = true;
+        exit.exitTime = 0.9f;
+        exit.duration = 0.2f;
+
+        if (interruptible)
+        {
+            AnimatorStateTransition cut = state.AddTransition(locomotion);
+            cut.AddCondition(AnimatorConditionMode.If, 0f, "Interrupt");
+            cut.hasExitTime = false;
+            cut.duration = 0.15f;
         }
     }
 
