@@ -60,10 +60,10 @@ Then reopen the project in Unity.
 
 To make your own scene:
 
-1. In Unity, open `Assets/Scenes/SampleScene.unity`.
-2. Go to **File > Save As**.
+1. In Unity, hover over SampleScene in the hierarchy tab.
+2. Right click and press **Save Scene As**.
 3. Save it in `Assets/Scenes` with your name, for example `Bryan_Scene.unity`.
-4. Check the Hierarchy window: the top item should now show your scene's name. You are now working in your copy, and `SampleScene` is untouched.
+4. Press **File -> Open Scene** and then select your scene in the `Assets/Scenes` folder.
 
 Tips:
 
@@ -151,7 +151,7 @@ Assets/
   TextMesh Pro/    TMP fonts and shaders (don't edit)
 ```
 
-Rule of thumb: our own work goes in `Scripts`, `Models`, `Prefabs`, `Animations`. Store packs go in `Imported` and should be left untouched.
+Rule of thumb: our own work goes in `Scripts`, `Models`, `Prefabs`, `Animations`. Asset Store packs go in `Imported` and should be left untouched.
 
 ## How the Code Fits Together
 
