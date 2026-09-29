@@ -12,8 +12,9 @@ public class PlayerMovement : MonoBehaviour
     public float standingHeight = 2f;
     public float crouchingHeight = 1f;
 
-    [Header("Physics")]
+    [Header("Physics & Jump")]
     public float gravity = -9.81f;
+    public float jumpHeight = 1.5f; // Added jump height in meters
 
     private CharacterController controller;
     private Vector3 velocity;
@@ -28,7 +29,13 @@ public class PlayerMovement : MonoBehaviour
 
     void Update()
     {
-        // 1. Get WASD / Left Stick input using the New Input System
+        // 1. Reset downward velocity when grounded
+        if (controller.isGrounded && velocity.y < 0)
+        {
+            velocity.y = -2f; // Small constant downward force to stay stuck to slope/ground
+        }
+
+        // 2. Get WASD / Arrow Key input using the New Input System
         Vector2 inputMovement = Vector2.zero;
         if (Keyboard.current != null)
         {
@@ -43,7 +50,7 @@ public class PlayerMovement : MonoBehaviour
             inputMovement = new Vector2(moveX, moveZ).normalized;
         }
 
-        // 2. Handle Crouching (Checking if Left Control is held)
+        // 3. Handle Crouching
         if (Keyboard.current != null && Keyboard.current.leftCtrlKey.isPressed)
         {
             controller.height = crouchingHeight;
@@ -55,18 +62,20 @@ public class PlayerMovement : MonoBehaviour
             currentSpeed = walkSpeed;
         }
 
-        // 3. Calculate movement direction relative to player's facing direction
-        Vector3 move = transform.right * inputMovement.x + transform.forward * inputMovement.y;
-
-        // 4. Move the character
-        controller.Move(move * currentSpeed * Time.deltaTime);
-
-        // 5. Apply basic gravity
-        if (controller.isGrounded && velocity.y < 0)
+        // 4. Handle Jumping (Spacebar)
+        if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame && controller.isGrounded)
         {
-            velocity.y = -2f; 
+            // Velocity formula: v = sqrt(height * -2 * gravity)
+            velocity.y = Mathf.Sqrt(jumpHeight * -2f * gravity);
         }
 
+        // 5. Calculate movement direction relative to player's facing direction
+        Vector3 move = transform.right * inputMovement.x + transform.forward * inputMovement.y;
+
+        // 6. Move horizontal
+        controller.Move(move * currentSpeed * Time.deltaTime);
+
+        // 7. Apply gravity & vertical movement
         velocity.y += gravity * Time.deltaTime;
         controller.Move(velocity * Time.deltaTime);
     }
