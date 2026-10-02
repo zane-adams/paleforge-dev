@@ -10,7 +10,7 @@ using Random = UnityEngine.Random;
 [RequireComponent(typeof(NavMeshAgent))]
 public class CreatureAI : MonoBehaviour
 {
-    public enum State { Wander, Chase, Attack, SmashWall, InspectWall, BlastDoor, Investigate, Search, WaitForPlayer }
+    public enum State { Wander, Chase, Attack, SmashWall, InspectWall, BlastDoor, Investigate, Search, WaitForPlayer, Stagger }
 
     [Serializable]
     public class AttackMove
@@ -103,6 +103,17 @@ public class CreatureAI : MonoBehaviour
     [Tooltip("Speed multiplier at full duck.")]
     [Range(0.2f, 1f)] public float duckSpeedMultiplier = 0.6f;
 
+    [Header("Stagger (shot in a WeakPoint)")]
+    public float staggerDuration = 1.6f;
+    [Tooltip("Can't be staggered again for this long after recovering, so he can't be stun-locked.")]
+    public float staggerCooldown = 1.5f;
+    [Tooltip("How far the hit shoves him back, in metres.")]
+    public float staggerKnockback = 0.8f;
+    [Tooltip("Degrees he lurches away from the shot. Works with or without a stagger animation.")]
+    public float staggerLean = 18f;
+    public AudioClip staggerSound;
+    [Range(0f, 1f)] public float staggerVolume = 1f;
+
     [Header("Wall Smashing")]
     [Tooltip("Smash BreakableWalls between it and a visible player when there's no reasonable way around.")]
     public bool canSmashWalls = true;
@@ -183,6 +194,10 @@ public class CreatureAI : MonoBehaviour
     private readonly Dictionary<BreakableWall, float> lastInspected = new Dictionary<BreakableWall, float>();
 
     private float confusedUntil, nextConfusedTime;
+    private float nextStaggerTime, staggerWeight;
+    private Vector3 staggerDir;
+    private Quaternion modelBaseRotation = Quaternion.identity;
+    private bool hasStagger;
     private bool hasConfused, hasInterrupt;
 
     private AttackMove currentAttack;
@@ -195,6 +210,7 @@ public class CreatureAI : MonoBehaviour
     private static readonly int AttackHash = Animator.StringToHash("Attack");
     private static readonly int AttackIndexHash = Animator.StringToHash("AttackIndex");
     private static readonly int ConfusedHash = Animator.StringToHash("Confused");
+    private static readonly int StaggerHash = Animator.StringToHash("Stagger");
     private static readonly int InterruptHash = Animator.StringToHash("Interrupt");
 
     void Awake()
@@ -204,6 +220,7 @@ public class CreatureAI : MonoBehaviour
 
         if (!animator) animator = GetComponentInChildren<Animator>();
         if (animator) animator.applyRootMotion = false; // the agent moves the creature
+        if (animator && animator.transform != transform) modelBaseRotation = animator.transform.localRotation;
 
         if (animator && duckUnderDoorways)
         {
@@ -237,6 +254,7 @@ public class CreatureAI : MonoBehaviour
             foreach (AnimatorControllerParameter p in animator.parameters)
             {
                 if (p.nameHash == ConfusedHash) hasConfused = true;
+                if (p.nameHash == StaggerHash) hasStagger = true;
                 if (p.nameHash == InterruptHash) hasInterrupt = true;
             }
         }
@@ -259,6 +277,9 @@ public class CreatureAI : MonoBehaviour
         targetWall = null;
         targetDoor = null;
         duckAmount = 0f;
+        nextStaggerTime = 0f;
+        staggerWeight = 0f;
+        if (animator && animator.transform != transform) animator.transform.localRotation = modelBaseRotation;
 
         confusedUntil = 0f;
         if (animator)
@@ -307,7 +328,7 @@ public class CreatureAI : MonoBehaviour
         }
 
         // closed door right ahead: blast it while pursuing, otherwise just push it open
-        bool busy = state == State.BlastDoor || state == State.Attack || state == State.WaitForPlayer
+        bool busy = state == State.BlastDoor || state == State.Attack || state == State.WaitForPlayer || state == State.Stagger
                     || (state == State.SmashWall && smashing);
         if (!busy)
         {
@@ -336,6 +357,7 @@ public class CreatureAI : MonoBehaviour
             case State.SmashWall: UpdateSmashWall(dt); break;
             case State.InspectWall: UpdateInspectWall(dt); break;
             case State.WaitForPlayer: UpdateWait(dt); break;
+            case State.Stagger: UpdateStagger(dt); break;
             case State.Investigate: UpdateInvestigate(dt); break;
             case State.Search: UpdateSearch(dt); break;
             case State.Wander: Roam(home, wanderRadius, wanderPause, dt); break;
@@ -435,6 +457,21 @@ public class CreatureAI : MonoBehaviour
                 agent.ResetPath();
                 agent.velocity = Vector3.zero;
                 stateTimer = resumeDelay;
+                break;
+
+            case State.Stagger:
+                agent.ResetPath();
+                agent.velocity = Vector3.zero;
+                stateTimer = 0f;
+                smashing = false;
+                targetDoor = null;
+                targetWall = null;
+                if (animator)
+                {
+                    animator.ResetTrigger(AttackHash);
+                    if (hasStagger) animator.SetTrigger(StaggerHash);
+                }
+                if (staggerSound) AudioSource.PlayClipAtPoint(staggerSound, transform.position + Vector3.up * eyeHeight, staggerVolume);
                 break;
 
             case State.Investigate:
@@ -1063,8 +1100,65 @@ public class CreatureAI : MonoBehaviour
 
     // ---------------- Rotation & Animation ----------------
 
+    // Called by a WeakPoint. Interrupts whatever he's doing (even mid-attack).
+    // Returns false if he's already staggering or still in the cooldown.
+    public bool Stagger(Vector3 hitDirection)
+    {
+        if (state == State.Stagger || Time.time < nextStaggerTime || !agent.isOnNavMesh) return false;
+
+        hitDirection.y = 0f;
+        staggerDir = hitDirection.sqrMagnitude > 0.001f ? hitDirection.normalized : -transform.forward;
+        EnterState(State.Stagger);
+        return true;
+    }
+
+    public bool IsStaggered => state == State.Stagger;
+
+    private void UpdateStagger(float dt)
+    {
+        stateTimer += dt;
+
+        // shoved back over the first 0.3 s, fastest at the moment of impact
+        const float pushTime = 0.3f;
+        if (stateTimer < pushTime)
+            agent.Move(staggerDir * (staggerKnockback / pushTime) * 2f * (1f - stateTimer / pushTime) * dt);
+
+        if (stateTimer >= staggerDuration)
+        {
+            nextStaggerTime = Time.time + staggerCooldown;
+            lastSeenTime = Time.time; // he's angry now: straight back to the chase
+            if (player) lastKnownPos = player.position;
+            EnterState(knockdown && knockdown.IsKnockedDown ? State.WaitForPlayer : State.Chase);
+        }
+    }
+
+    // Procedural stumble: the model lurches away from the shot and wobbles, on top of any stagger clip.
+    void LateUpdate()
+    {
+        if (!animator || animator.transform == transform) return;
+
+        float target = 0f;
+        if (state == State.Stagger)
+        {
+            float t = stateTimer / Mathf.Max(staggerDuration, 0.01f);
+            target = t < 0.12f ? t / 0.12f : 1f - Mathf.SmoothStep(0f, 1f, (t - 0.12f) / 0.88f);
+        }
+        staggerWeight = Mathf.MoveTowards(staggerWeight, target, Time.deltaTime * 12f);
+        if (staggerWeight <= 0f && target <= 0f) return;
+
+        Vector3 localDir = transform.InverseTransformDirection(staggerDir);
+        Vector3 axis = Vector3.Cross(Vector3.up, localDir);
+        if (axis.sqrMagnitude < 0.0001f) axis = Vector3.right;
+        float wobble = Mathf.Sin(Time.time * 13f) * 5f * staggerWeight;
+
+        animator.transform.localRotation = modelBaseRotation
+            * Quaternion.AngleAxis(staggerLean * staggerWeight, axis.normalized)
+            * Quaternion.AngleAxis(wobble, Vector3.forward);
+    }
+
     private void UpdateRotation(float dt)
     {
+        if (state == State.Stagger) return; // reeling, not turning
         Vector3 lookDir;
 
         bool nearWall = !agent.hasPath || agent.remainingDistance < 1.5f;
