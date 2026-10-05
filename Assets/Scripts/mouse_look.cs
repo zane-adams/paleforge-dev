@@ -3,22 +3,19 @@ using UnityEngine.InputSystem;
 
 public class MouseLook : MonoBehaviour
 {
-    // Start with a tiny sensitivity value. You can raise this slightly in the Inspector later.
-    public float mouseSensitivity = 0.05f; 
-    public Transform playerBody;
+    public float mouseSensitivity = 0.05f;
 
     private float xRotation = 0f;
+    private float yRotation = 0f;
 
     void Start()
     {
-        // This forces the cursor into the exact center of your game window
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
     }
 
     void LateUpdate()
     {
-        // Re-enforce the mouse lock in case you clicked outside the window
         if (Cursor.lockState != CursorLockMode.Locked)
         {
             Cursor.lockState = CursorLockMode.Locked;
@@ -30,20 +27,17 @@ public class MouseLook : MonoBehaviour
             mouseDelta = Mouse.current.delta.ReadValue();
         }
 
-        // Apply a strict, tiny multiplier to the raw mouse data
         float mouseX = mouseDelta.x * mouseSensitivity;
         float mouseY = mouseDelta.y * mouseSensitivity;
 
-        // Up and Down look limits
+        // Vertical look (Pitch)
         xRotation -= mouseY;
         xRotation = Mathf.Clamp(xRotation, -85f, 85f);
 
-        // Apply rotations safely
-        transform.localRotation = Quaternion.Euler(xRotation, 0f, 0f);
+        // Horizontal look (Yaw)
+        yRotation += mouseX;
 
-        if (playerBody != null)
-        {
-            playerBody.Rotate(Vector3.up * mouseX);
-        }
+        // Apply both rotations directly to the camera transform
+        transform.localRotation = Quaternion.Euler(xRotation, yRotation, 0f);
     }
 }
