@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: cd2f4ad6d81cebf4780c0e6445332537
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 9100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 220537
+  packageName: Zombie Animations Set
+  packageVersion: 1.3.0
+  assetPath: Assets/Zombie_Animations/Art/AnimationControllers/Zombie_Attack_90TurnRight.controller
+  uploadId: 956184

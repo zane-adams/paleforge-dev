@@ -157,6 +157,7 @@ public class PlayerDeath : MonoBehaviour
         if (resetCreatures)
             foreach (CreatureAI creature in FindObjectsByType<CreatureAI>(FindObjectsSortMode.None))
                 creature.ResetToHome();
+        if (resetCreatures) ZombieAI.ResetAll();
 
         if (resetWalls)
             foreach (BreakableWall wall in FindObjectsByType<BreakableWall>(FindObjectsSortMode.None))

@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: 4ce65430796a82c4da4c36782f6cc729
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 9100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 220537
+  packageName: Zombie Animations Set
+  packageVersion: 1.3.0
+  assetPath: Assets/Zombie_Animations/Art/AnimationControllers/Zombie_Dodge_Right.controller
+  uploadId: 956184

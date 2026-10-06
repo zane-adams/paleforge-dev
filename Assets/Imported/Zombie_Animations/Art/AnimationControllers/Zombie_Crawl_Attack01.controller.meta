@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: 4c2e4958bcfe0de48a8edddd3008cca1
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 9100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 220537
+  packageName: Zombie Animations Set
+  packageVersion: 1.3.0
+  assetPath: Assets/Zombie_Animations/Art/AnimationControllers/Zombie_Crawl_Attack01.controller
+  uploadId: 956184

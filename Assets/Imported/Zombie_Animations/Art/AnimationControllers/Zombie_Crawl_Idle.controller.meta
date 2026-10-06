@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: 74b866304ba922344ae23b3e68ce4885
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 9100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 220537
+  packageName: Zombie Animations Set
+  packageVersion: 1.3.0
+  assetPath: Assets/Zombie_Animations/Art/AnimationControllers/Zombie_Crawl_Idle.controller
+  uploadId: 956184

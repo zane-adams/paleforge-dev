@@ -356,12 +356,12 @@ public class Pistol : MonoBehaviour
         bool ready = !disabled && lowerT < 0.05f;
 
         // aiming
-        if (!holdToAim && aimAction.WasPressedThisFrame()) aimToggled = !aimToggled;
+        if (!holdToAim && !GameMenu.Open && aimAction.WasPressedThisFrame()) aimToggled = !aimToggled;
         bool wantsAim = holdToAim ? aimAction.IsPressed() : aimToggled;
         bool canAim = ready && !reloading;
         adsT = Mathf.MoveTowards(adsT, wantsAim && canAim ? 1f : 0f, dt / Mathf.Max(adsTime, 0.01f));
 
-        if (ready)
+        if (ready && !GameMenu.Open) // no shooting from the inventory
         {
             if (fireAction.WasPressedThisFrame()) TryFire();
             if (reloadAction.WasPressedThisFrame()) TryReload();
@@ -465,7 +465,8 @@ public class Pistol : MonoBehaviour
         Rigidbody rb = hit.rigidbody;
         if (rb && !rb.isKinematic) rb.AddForceAtPosition(dir * impactForce, hit.point, ForceMode.Impulse);
 
-        bool creature = hit.collider.GetComponentInParent<CreatureAI>() != null;
+        bool creature = hit.collider.GetComponentInParent<CreatureAI>() != null
+                     || hit.collider.GetComponentInParent<ZombieAI>() != null;
         bool breakable = hit.collider.GetComponentInParent<BreakableWall>() != null; // holes would float once it shatters
         SpawnImpactParticles(hit.point, hit.normal, creature);
         if (!creature && !breakable) SpawnBulletHole(hit);
@@ -477,6 +478,7 @@ public class Pistol : MonoBehaviour
         foreach (CreatureAI c in FindObjectsByType<CreatureAI>(FindObjectsSortMode.None))
             if ((c.transform.position - transform.position).sqrMagnitude <= r2)
                 c.HearNoise(transform.position);
+        ZombieAI.AlertAll(transform.position, noiseRadius);
     }
 
     // ---------------- Reload ----------------

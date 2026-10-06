@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: 982be4e8ca5f4ad4dbf8c2f9bce9aa8c
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 9100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 220537
+  packageName: Zombie Animations Set
+  packageVersion: 1.3.0
+  assetPath: Assets/Zombie_Animations/Art/AnimationControllers/Zombie_Attack_180Turn.controller
+  uploadId: 956184

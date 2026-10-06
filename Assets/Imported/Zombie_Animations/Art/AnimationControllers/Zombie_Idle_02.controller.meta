@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: a50f0b48ad3ddce479bd985d8def0e65
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 9100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 220537
+  packageName: Zombie Animations Set
+  packageVersion: 1.3.0
+  assetPath: Assets/Zombie_Animations/Art/AnimationControllers/Zombie_Idle_02.controller
+  uploadId: 956184

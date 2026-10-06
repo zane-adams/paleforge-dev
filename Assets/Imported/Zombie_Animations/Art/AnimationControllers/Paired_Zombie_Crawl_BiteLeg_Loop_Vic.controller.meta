@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: a13ef0fc632388d4e8eda060a1e5efe6
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 9100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 220537
+  packageName: Zombie Animations Set
+  packageVersion: 1.3.0
+  assetPath: Assets/Zombie_Animations/Art/AnimationControllers/Paired_Zombie_Crawl_BiteLeg_Loop_Vic.controller
+  uploadId: 956184

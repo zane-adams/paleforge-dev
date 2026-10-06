@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: ac96bb48898445c4ea0bf633852e622f
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 9100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 220537
+  packageName: Zombie Animations Set
+  packageVersion: 1.3.0
+  assetPath: Assets/Zombie_Animations/Art/AnimationControllers/Paired_Zombie_BiteAttempt_BiteNeck_Att.controller
+  uploadId: 956184

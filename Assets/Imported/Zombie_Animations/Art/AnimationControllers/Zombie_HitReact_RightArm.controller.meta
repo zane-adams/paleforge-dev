@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: 2b934589a8a095b49bc00d2febcefbdf
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 9100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 220537
+  packageName: Zombie Animations Set
+  packageVersion: 1.3.0
+  assetPath: Assets/Zombie_Animations/Art/AnimationControllers/Zombie_HitReact_RightArm.controller
+  uploadId: 956184

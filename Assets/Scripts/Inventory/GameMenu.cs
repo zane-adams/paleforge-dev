@@ -1,0 +1,331 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+
+// Shared helpers for the inventory and item screens. Nothing to put in the scene.
+//  - GameMenu.Push / Pop: pause the game and lock the player's controls while a menu is up.
+//  - ScreenBlur.Capture: grabs the current frame as a blurred picture for a menu background.
+//  - ModelUtil.Spawn: shows a copy of an item's model, centred and sized to fit.
+//  - UIUtil: small helpers for building UI in code.
+public static class GameMenu
+{
+    public static bool Open => depth > 0;
+
+    private static int depth;
+    private static float savedTimeScale = 1f;
+    private static CursorLockMode savedLock;
+    private static bool savedCursor;
+    private static readonly List<Behaviour> frozen = new List<Behaviour>();
+    private static InputManager input;
+
+    // Pauses the game (time, sounds) and stops the player moving, looking, shooting and switching weapons.
+    public static void Push(bool showCursor)
+    {
+        if (depth++ == 0)
+        {
+            savedTimeScale = Time.timeScale > 0f ? Time.timeScale : 1f;
+            Time.timeScale = 0f;
+            AudioListener.pause = true;
+            savedLock = Cursor.lockState;
+            savedCursor = Cursor.visible;
+            Freeze(true);
+        }
+        if (showCursor)
+        {
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+    }
+
+    public static void Pop()
+    {
+        if (depth == 0) return;
+        if (--depth > 0) return;
+        Time.timeScale = savedTimeScale;
+        AudioListener.pause = false;
+        Cursor.lockState = savedLock;
+        Cursor.visible = savedCursor;
+        Freeze(false);
+    }
+
+    static void Freeze(bool freeze)
+    {
+        if (freeze)
+        {
+            frozen.Clear();
+            GameObject p = GameObject.FindGameObjectWithTag("Player");
+            if (!p) return;
+            input = p.GetComponentInChildren<InputManager>();
+            if (input) input.onFoot.Disable(); // movement and look read zero (doesn't make you stand up from a crouch)
+            foreach (MonoBehaviour mb in p.GetComponentsInChildren<MonoBehaviour>())
+            {
+                if (!mb.enabled) continue;
+                string n = mb.GetType().Name;
+                if (n == "PlayerInteract" || n == "WeaponSwitcher")
+                {
+                    mb.enabled = false;
+                    frozen.Add(mb);
+                }
+            }
+        }
+        else
+        {
+            if (input && input.enabled) input.onFoot.Enable();
+            foreach (Behaviour b in frozen) if (b) b.enabled = true;
+            frozen.Clear();
+        }
+    }
+
+    // A player that's mid-cutscene (intercom), knocked down or dead can't open menus.
+    public static bool PlayerCanOpen()
+    {
+        GameObject p = GameObject.FindGameObjectWithTag("Player");
+        if (!p) return true;
+        InputManager im = p.GetComponentInChildren<InputManager>();
+        if (im && !im.enabled) return false;
+        PlayerHealth h = p.GetComponentInChildren<PlayerHealth>();
+        if (h && h.IsDead) return false;
+        PlayerKnockdown k = p.GetComponentInChildren<PlayerKnockdown>();
+        if (k && k.IsKnockedDown) return false;
+        return true;
+    }
+}
+
+public static class ScreenBlur
+{
+    // Waits for the frame to finish, then hands back a soft, blurred copy of it.
+    // 'strength' 1 = a light blur, higher = blurrier.
+    public static IEnumerator Capture(float strength, Action<RenderTexture> done)
+    {
+        yield return new WaitForEndOfFrame();
+        Texture2D shot = ScreenCapture.CaptureScreenshotAsTexture();
+        int w = shot.width, h = shot.height;
+
+        // shrink it down in steps (each step softens it), then scale back up a little
+        int steps = Mathf.Clamp(Mathf.RoundToInt(2f + strength), 2, 5);
+        RenderTexture src = null;
+        Texture from = shot;
+        for (int i = 1; i <= steps; i++)
+        {
+            int sw = Mathf.Max(8, w >> i), sh = Mathf.Max(8, h >> i);
+            RenderTexture rt = RenderTexture.GetTemporary(sw, sh, 0, RenderTextureFormat.ARGB32);
+            rt.filterMode = FilterMode.Bilinear;
+            Graphics.Blit(from, rt);
+            if (src) RenderTexture.ReleaseTemporary(src);
+            src = rt;
+            from = rt;
+        }
+        var result = new RenderTexture(Mathf.Max(8, w >> 2), Mathf.Max(8, h >> 2), 0, RenderTextureFormat.ARGB32)
+        { filterMode = FilterMode.Bilinear, name = "Menu Blur" };
+        Graphics.Blit(src, result);
+        RenderTexture.ReleaseTemporary(src);
+        UnityEngine.Object.Destroy(shot);
+        done?.Invoke(result);
+    }
+}
+
+public static class ModelUtil
+{
+    // Makes a stripped-down, hidden copy of an object that's just its look (meshes and materials),
+    // for showing in menus and in the player's hand after the real thing is gone.
+    public static GameObject MakeTemplate(GameObject source, Transform keepUnder)
+    {
+        // copy it switched off, so none of its scripts wake up in the copy
+        bool wasActive = source.activeSelf;
+        source.SetActive(false);
+        GameObject copy = UnityEngine.Object.Instantiate(source);
+        source.SetActive(wasActive);
+        copy.name = source.name + " (Model)";
+        copy.SetActive(false);
+        copy.transform.SetParent(keepUnder, false);
+        copy.transform.localPosition = Vector3.zero;
+
+        // drop the floating arrow and any effects
+        foreach (SpriteRenderer s in copy.GetComponentsInChildren<SpriteRenderer>(true)) UnityEngine.Object.DestroyImmediate(s.gameObject);
+        foreach (ParticleSystem ps in copy.GetComponentsInChildren<ParticleSystem>(true)) if (ps) UnityEngine.Object.DestroyImmediate(ps.gameObject);
+
+        // scripts first (some need the others), then everything that isn't a mesh
+        foreach (MonoBehaviour mb in copy.GetComponentsInChildren<MonoBehaviour>(true)) if (mb) UnityEngine.Object.DestroyImmediate(mb);
+        for (int pass = 0; pass < 2; pass++)
+            foreach (Component c in copy.GetComponentsInChildren<Component>(true))
+            {
+                if (!c || c is Transform || c is MeshFilter || c is MeshRenderer || c is SkinnedMeshRenderer) continue;
+                if (c is Joint) { UnityEngine.Object.DestroyImmediate(c); continue; }
+                if (pass == 1 || !(c is Rigidbody)) UnityEngine.Object.DestroyImmediate(c);
+            }
+        return copy;
+    }
+
+    // Puts a visible copy of 'template' under 'parent', centred on it, with its largest size equal to 'size'.
+    // 'extraRotation' turns the model inside the holder first (to stand it the right way up).
+    public static GameObject Spawn(GameObject template, Transform parent, float size, Quaternion extraRotation)
+    {
+        var holder = new GameObject(template.name);
+        holder.transform.SetParent(parent, false);
+
+        GameObject model = UnityEngine.Object.Instantiate(template, holder.transform);
+        model.SetActive(true);
+        model.transform.localPosition = Vector3.zero;
+        model.transform.localRotation = extraRotation;
+        // keep the model's own scale (FBX import scale etc.)
+        model.transform.localScale = template.transform.localScale;
+
+        foreach (Renderer r in model.GetComponentsInChildren<Renderer>(true))
+        {
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+        }
+
+        // measure in the holder's own space, then centre and size it
+        Bounds b = LocalBounds(model.transform, holder.transform);
+        float biggest = Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z));
+        float scale = biggest > 0.0001f ? size / biggest : 1f;
+        model.transform.localScale *= scale;
+        model.transform.localPosition = -b.center * scale;
+        return holder;
+    }
+
+    // The model's bounds measured in another transform's local space.
+    public static Bounds LocalBounds(Transform model, Transform space)
+    {
+        bool any = false;
+        Bounds b = new Bounds(Vector3.zero, Vector3.zero);
+        foreach (Renderer r in model.GetComponentsInChildren<Renderer>(true))
+        {
+            Mesh mesh = null;
+            if (r is SkinnedMeshRenderer smr) mesh = smr.sharedMesh;
+            else { MeshFilter mf = r.GetComponent<MeshFilter>(); if (mf) mesh = mf.sharedMesh; }
+            if (!mesh) continue;
+            Bounds mb = mesh.bounds;
+            for (int i = 0; i < 8; i++)
+            {
+                Vector3 c = mb.center + Vector3.Scale(mb.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                Vector3 p = space.InverseTransformPoint(r.transform.TransformPoint(c));
+                if (!any) { b = new Bounds(p, Vector3.zero); any = true; }
+                else b.Encapsulate(p);
+            }
+        }
+        return b;
+    }
+}
+
+public static class UIUtil
+{
+    public static Font DefaultFont()
+    {
+        Font f = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        if (!f) f = Resources.GetBuiltinResource<Font>("Arial.ttf");
+        return f;
+    }
+
+    public static Canvas NewCanvas(string name, int order)
+    {
+        var go = new GameObject(name, typeof(Canvas), typeof(CanvasScaler), typeof(CanvasGroup));
+        UnityEngine.Object.DontDestroyOnLoad(go);
+        Canvas canvas = go.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = order;
+        CanvasScaler scaler = go.GetComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920f, 1080f);
+        scaler.matchWidthOrHeight = 0.5f;
+        CanvasGroup g = go.GetComponent<CanvasGroup>();
+        g.interactable = false;
+        g.blocksRaycasts = false;
+        return canvas;
+    }
+
+    public static RectTransform Rect(string name, Transform parent)
+    {
+        var go = new GameObject(name, typeof(RectTransform));
+        go.transform.SetParent(parent, false);
+        return go.GetComponent<RectTransform>();
+    }
+
+    public static Image Image(string name, Transform parent, Color color)
+    {
+        RectTransform r = Rect(name, parent);
+        Image img = r.gameObject.AddComponent<Image>();
+        img.color = color;
+        img.raycastTarget = false;
+        return img;
+    }
+
+    public static RawImage Raw(string name, Transform parent)
+    {
+        RectTransform r = Rect(name, parent);
+        RawImage img = r.gameObject.AddComponent<RawImage>();
+        img.raycastTarget = false;
+        return img;
+    }
+
+    public static Text Text(string name, Transform parent, Font font, int size, Color color, TextAnchor anchor)
+    {
+        RectTransform r = Rect(name, parent);
+        Text t = r.gameObject.AddComponent<Text>();
+        t.font = font;
+        t.fontSize = size;
+        t.color = color;
+        t.alignment = anchor;
+        t.raycastTarget = false;
+        t.horizontalOverflow = HorizontalWrapMode.Wrap;
+        t.verticalOverflow = VerticalWrapMode.Overflow;
+        Shadow s = r.gameObject.AddComponent<Shadow>();
+        s.effectColor = new Color(0f, 0f, 0f, 0.9f);
+        s.effectDistance = new Vector2(2f, -2f);
+        return t;
+    }
+
+    public static void Stretch(RectTransform r, float inset = 0f)
+    {
+        r.anchorMin = Vector2.zero;
+        r.anchorMax = Vector2.one;
+        r.offsetMin = new Vector2(inset, inset);
+        r.offsetMax = new Vector2(-inset, -inset);
+    }
+
+    // Anchored by its top-left corner, measured from the top-left of the screen (1920x1080 layout).
+    public static void Place(RectTransform r, float x, float y, float w, float h)
+    {
+        r.anchorMin = r.anchorMax = r.pivot = new Vector2(0f, 1f);
+        r.anchoredPosition = new Vector2(x, -y);
+        r.sizeDelta = new Vector2(w, h);
+    }
+
+    // A box: 'fill' inside (its Image is on the returned object), and a thin border in a child called "Border".
+    public static RectTransform Box(string name, Transform parent, Color border, Color fill, float thickness = 2f)
+    {
+        Image box = Image(name, parent, fill);
+        RectTransform edges = Rect("Border", box.transform);
+        Stretch(edges);
+        for (int i = 0; i < 4; i++)
+        {
+            Image bar = Image("Edge", edges, border);
+            RectTransform r = bar.rectTransform;
+            bool vertical = i >= 2;
+            float side = i % 2;
+            r.anchorMin = vertical ? new Vector2(side, 0f) : new Vector2(0f, side);
+            r.anchorMax = vertical ? new Vector2(side, 1f) : new Vector2(1f, side);
+            r.pivot = vertical ? new Vector2(side, 0.5f) : new Vector2(0.5f, side);
+            r.anchoredPosition = Vector2.zero;
+            r.sizeDelta = vertical ? new Vector2(thickness, 0f) : new Vector2(0f, thickness);
+        }
+        return box.rectTransform;
+    }
+
+    public static void SetBorderColor(RectTransform box, Color c)
+    {
+        Transform edges = box.Find("Border");
+        if (!edges) return;
+        foreach (Image i in edges.GetComponentsInChildren<Image>()) i.color = c;
+    }
+
+    public static bool MouseOver(RectTransform r)
+    {
+        var mouse = UnityEngine.InputSystem.Mouse.current;
+        if (mouse == null || !r || !r.gameObject.activeInHierarchy) return false;
+        return RectTransformUtility.RectangleContainsScreenPoint(r, mouse.position.ReadValue(), null);
+    }
+}

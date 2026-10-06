@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: d8ab67b2dfd20bf4387fb584c3f6c3fd
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 9100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 220537
+  packageName: Zombie Animations Set
+  packageVersion: 1.3.0
+  assetPath: Assets/Zombie_Animations/Art/AnimationControllers/Zombie_Sprint_02_Forward.controller
+  uploadId: 956184

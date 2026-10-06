@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: 41d04900843305645900839ceb7885f1
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 9100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 220537
+  packageName: Zombie Animations Set
+  packageVersion: 1.3.0
+  assetPath: Assets/Zombie_Animations/Art/AnimationControllers/Zombie_Walk_03_Forward_InPlace.controller
+  uploadId: 956184

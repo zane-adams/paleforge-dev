@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: 43175a87977d491419d526fb7f39a34c
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 9100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 220537
+  packageName: Zombie Animations Set
+  packageVersion: 1.3.0
+  assetPath: Assets/Zombie_Animations/Art/AnimationControllers/Zombie_Attack01_InPlace.controller
+  uploadId: 956184
