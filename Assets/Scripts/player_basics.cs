@@ -14,7 +14,7 @@ public class PlayerMovement : MonoBehaviour
 
     [Header("Physics & Jump")]
     public float gravity = -9.81f;
-    public float jumpHeight = 1.5f; // Added jump height in meters
+    public float jumpHeight = 1.5f;
 
     private CharacterController controller;
     private Vector3 velocity;
@@ -35,20 +35,20 @@ public class PlayerMovement : MonoBehaviour
             velocity.y = -2f; // Small constant downward force to stay stuck to slope/ground
         }
 
-        // 2. Get WASD / Arrow Key input using the New Input System
-        Vector2 inputMovement = Vector2.zero;
+        // 2. Get WASD / Arrow Key input
+        float moveX = 0f; // A / D (Left / Right)
+        float moveZ = 0f; // W / S (Forward / Backward)
+
         if (Keyboard.current != null)
         {
-            float moveX = 0f;
-            float moveZ = 0f;
-
-            if (Keyboard.current.wKey.isPressed || Keyboard.current.upArrowKey.isPressed) moveZ = 1f;
-            if (Keyboard.current.sKey.isPressed || Keyboard.current.downArrowKey.isPressed) moveZ = -1f;
-            if (Keyboard.current.aKey.isPressed || Keyboard.current.leftArrowKey.isPressed) moveX = -1f;
-            if (Keyboard.current.dKey.isPressed || Keyboard.current.rightArrowKey.isPressed) moveX = 1f;
-
-            inputMovement = new Vector2(moveX, moveZ).normalized;
+            if (Keyboard.current.wKey.isPressed || Keyboard.current.upArrowKey.isPressed) moveZ += 1f;
+            if (Keyboard.current.sKey.isPressed || Keyboard.current.downArrowKey.isPressed) moveZ -= 1f;
+            if (Keyboard.current.aKey.isPressed || Keyboard.current.leftArrowKey.isPressed) moveX -= 1f;
+            if (Keyboard.current.dKey.isPressed || Keyboard.current.rightArrowKey.isPressed) moveX += 1f;
         }
+
+        // Normalize direction so diagonal movement isn't faster
+        Vector3 moveInput = new Vector3(moveX, 0f, moveZ).normalized;
 
         // 3. Handle Crouching
         if (Keyboard.current != null && Keyboard.current.leftCtrlKey.isPressed)
@@ -69,8 +69,8 @@ public class PlayerMovement : MonoBehaviour
             velocity.y = Mathf.Sqrt(jumpHeight * -2f * gravity);
         }
 
-        // 5. Calculate movement direction relative to player's facing direction
-        Vector3 move = transform.right * inputMovement.x + transform.forward * inputMovement.y;
+        // 5. Calculate move direction relative to player orientation
+        Vector3 move = (transform.right * moveInput.x) + (transform.forward * moveInput.z);
 
         // 6. Move horizontal
         controller.Move(move * currentSpeed * Time.deltaTime);
