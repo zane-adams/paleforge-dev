@@ -21,6 +21,7 @@ public class PlayerMotor : MonoBehaviour
     public float headroomMargin = 0.05f;
 
     [HideInInspector] public float currentSpeed;
+    [HideInInspector] public float externalSpeedMultiplier = 1f; // e.g. slowed while aiming
 
     /// <summary>Where the player is trying to move this frame (world space, m/s), even if blocked.</summary>
     public Vector3 DesiredVelocity { get; private set; }
@@ -78,7 +79,7 @@ public class PlayerMotor : MonoBehaviour
         moveDirection.x = input.x;
         moveDirection.z = input.y;
 
-        float moveSpeed = speed * SpeedMultiplier;
+        float moveSpeed = speed * SpeedMultiplier * externalSpeedMultiplier;
 
         // intended horizontal speed, independent of frame timing
         currentSpeed = Mathf.Clamp01(input.magnitude) * moveSpeed;

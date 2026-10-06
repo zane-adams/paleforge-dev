@@ -30,6 +30,8 @@ public class CreatureAnimatorBuilder : ScriptableWizard
     [Header("Reactions")]
     [Tooltip("Played now and then while searching.")]
     public AnimationClip confused;
+    [Tooltip("Played when he's shot in a weak point.")]
+    public AnimationClip stagger;
 
     const float D = 0.7071f; // diagonal position on the unit circle
 
@@ -43,8 +45,8 @@ public class CreatureAnimatorBuilder : ScriptableWizard
     {
         if (addToExisting)
         {
-            isValid = (attacks != null && attacks.Length > 0) || confused;
-            errorString = isValid ? "" : "Add at least one attack or confused clip.";
+            isValid = (attacks != null && attacks.Length > 0) || confused || stagger;
+            errorString = isValid ? "" : "Add at least one attack, confused or stagger clip.";
         }
         else
         {
@@ -70,6 +72,7 @@ public class CreatureAnimatorBuilder : ScriptableWizard
         EnableIKPass(controller); // lets ProceduralDuck bend the knees
         BuildAttacks(controller);
         BuildReaction(controller, "Confused", confused, true);
+        BuildReaction(controller, "Stagger", stagger, false);
 
         EditorUtility.SetDirty(controller);
         AssetDatabase.SaveAssets();
