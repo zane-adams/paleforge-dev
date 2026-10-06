@@ -68,6 +68,13 @@ public class PlayerLook : MonoBehaviour
     [HideInInspector] public Vector3 externalRotOffset;   // euler degrees
     [HideInInspector] public bool bobSuppressed;
     [HideInInspector] public bool lookLocked;              // ignore mouse input (knockdown)
+    [HideInInspector] public float sensitivityMultiplier = 1f; // lowered while aiming down sights
+    [HideInInspector] public float bobScale = 1f;              // reduced while aiming down sights
+
+    [Header("Camera Recoil")]
+    public float recoilStiffness = 120f;
+    public float recoilDamping = 14f;
+    private Vector2 recoil, recoilVel;                     // x = up (degrees), y = right
 
     private PlayerMotor motor;
     private PlayerHealth health;
@@ -107,8 +114,14 @@ public class PlayerLook : MonoBehaviour
     {
         if (lookLocked) return;
 
-        targetYaw += input.x * sensitivityX;
-        targetPitch = Mathf.Clamp(targetPitch - input.y * sensitivityY, -maxPitch, maxPitch);
+        targetYaw += input.x * sensitivityX * sensitivityMultiplier;
+        targetPitch = Mathf.Clamp(targetPitch - input.y * sensitivityY * sensitivityMultiplier, -maxPitch, maxPitch);
+    }
+
+    // Kicks the view up (and slightly sideways) in degrees; it springs back on its own.
+    public void AddRecoil(float up, float side)
+    {
+        recoilVel += new Vector2(up, side) * 18f;
     }
 
     // Smoothly turns the view to face a world point (used when knocked down).
@@ -133,6 +146,7 @@ public class PlayerLook : MonoBehaviour
         bobTimer = bobBlend = 0f;
         landOffset = landVel = 0f;
         strafeTilt = 0f;
+        recoil = recoilVel = Vector2.zero;
         wasGrounded = true;
         airVelY = 0f;
     }
@@ -179,7 +193,7 @@ public class PlayerLook : MonoBehaviour
         float s = Mathf.Sin(bobTimer);          // one dip per footstep
         float c = Mathf.Cos(bobTimer * 0.5f);   // one sway per left+right pair (figure 8)
 
-        float bobStrength = bobBlend
+        float bobStrength = bobBlend * bobScale
                           * Mathf.Lerp(1f, crouchBobMultiplier, crouch)
                           * Mathf.Lerp(1f, dangerBobMultiplier, unsteady);
 
@@ -211,12 +225,16 @@ public class PlayerLook : MonoBehaviour
         landOffset = Mathf.Max(landOffset + landVel * sdt, -maxLandDip);
         float landPitch = -landOffset * landPitchScale;
 
+        // ---- Recoil spring ----
+        recoilVel += (-recoil * recoilStiffness - recoilVel * recoilDamping) * sdt;
+        recoil += recoilVel * sdt;
+
         // ---- Apply ----
         float crouchDrop = motor != null ? motor.HeightOffset : 0f; // camera follows the shrinking capsule
         cam.transform.localPosition = camRestPos + bobPos + Vector3.up * (breath + landOffset + crouchDrop) + externalPosOffset;
         cam.transform.localRotation = Quaternion.Euler(
-            pitch + bobPitch + landPitch + wobblePitch + externalRotOffset.x,
-            externalRotOffset.y,
+            pitch + bobPitch + landPitch + wobblePitch - recoil.x + externalRotOffset.x,
+            externalRotOffset.y + recoil.y,
             bobRoll + strafeTilt + wobbleRoll + externalRotOffset.z);
     }
 
