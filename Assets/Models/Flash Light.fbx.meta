@@ -1,9 +1,19 @@
 fileFormatVersion: 2
-guid: 92261d07f023bdf4699a3ad353ee4896
+guid: 93a610d4c6203e04da05cf7476e6b171
 ModelImporter:
   serializedVersion: 24300
   internalIDToNameTable: []
-  externalObjects: {}
+  externalObjects:
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: BuildersTorch_Albedo
+    second: {fileID: 2100000, guid: 7d3399ef47fc6bd4fb74161d22fdce6d, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: BuildersTorch_Albedo 1
+    second: {fileID: 2100000, guid: ec8b95eae673bff4eb4bb3df4c56d270, type: 2}
   materials:
     materialImportMode: 2
     materialName: 0

@@ -1,7 +1,14 @@
 fileFormatVersion: 2
-guid: 544df4833bb1ee94da7ee9b38fcab0ad
+guid: faf36228a934b25479312fc4783984e0
 DefaultImporter:
   externalObjects: {}
   userData: 
   assetBundleName: 
   assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 220537
+  packageName: Zombie Animations Set
+  packageVersion: 1.3.0
+  assetPath: Assets/Zombie_Animations/Copy of UnityReadMeFAQs_Animations_Zombie.pdf
+  uploadId: 956184
