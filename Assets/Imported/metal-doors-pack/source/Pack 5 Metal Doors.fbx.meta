@@ -1,14 +1,9 @@
 fileFormatVersion: 2
-guid: a89f3e747c7ed2e40b6f1c90f6f67542
+guid: f80c0678c8d546d46a1fea3240c186c8
 ModelImporter:
   serializedVersion: 24300
   internalIDToNameTable: []
-  externalObjects:
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: Metal Doors
-    second: {fileID: 2100000, guid: 6dc4730425f7f96479dbd76b1896a759, type: 2}
+  externalObjects: {}
   materials:
     materialImportMode: 2
     materialName: 0
@@ -39,7 +34,7 @@ ModelImporter:
     isReadable: 0
   meshes:
     lODScreenPercentages: []
-    globalScale: 100
+    globalScale: 1
     meshCompression: 0
     addColliders: 0
     useSRGBMaterialColor: 1
