@@ -10,7 +10,7 @@ using Random = UnityEngine.Random;
 [RequireComponent(typeof(NavMeshAgent))]
 public class CreatureAI : MonoBehaviour
 {
-    public enum State { Wander, Chase, Attack, SmashWall, InspectWall, BlastDoor, Investigate, Search, WaitForPlayer, Stagger }
+    public enum State { Wander, Chase, Attack, SmashWall, InspectWall, BlastDoor, Investigate, Search, WaitForPlayer, Stagger, Kneel }
 
     [Serializable]
     public class AttackMove
@@ -114,6 +114,20 @@ public class CreatureAI : MonoBehaviour
     public AudioClip staggerSound;
     [Range(0f, 1f)] public float staggerVolume = 1f;
 
+    [Header("Flinch and Kneel (shot in a WeakPoint)")]
+    [Tooltip("How long the upper-body flinch lasts. He keeps coming the whole time.")]
+    public float flinchDuration = 0.6f;
+    [Tooltip("How far he's shoved back when he drops to a knee, in metres.")]
+    public float flinchKnockback = 0.25f;
+    [Tooltip("Once enough damage is done, he stays down on one knee this long.")]
+    public float kneelDuration = 5f;
+    [Tooltip("Seconds to sink down onto the knee.")]
+    public float kneelDownTime = 0.8f;
+    [Tooltip("Seconds to get back up.")]
+    public float kneelRiseTime = 1.4f;
+    public AudioClip kneelSound;
+    public AudioClip riseSound;
+
     [Header("Wall Smashing")]
     [Tooltip("Smash BreakableWalls between it and a visible player when there's no reasonable way around.")]
     public bool canSmashWalls = true;
@@ -198,6 +212,11 @@ public class CreatureAI : MonoBehaviour
     private Vector3 staggerDir;
     private Quaternion modelBaseRotation = Quaternion.identity;
     private bool hasStagger;
+    private ProceduralKneel kneel;
+    private bool risePlayed;
+    private float flinchTime = -99f;
+    private bool hasHitLayer;
+    private static readonly int HitHash = Animator.StringToHash("Hit");
     private bool hasConfused, hasInterrupt;
 
     private AttackMove currentAttack;
@@ -221,6 +240,12 @@ public class CreatureAI : MonoBehaviour
         if (!animator) animator = GetComponentInChildren<Animator>();
         if (animator) animator.applyRootMotion = false; // the agent moves the creature
         if (animator && animator.transform != transform) modelBaseRotation = animator.transform.localRotation;
+
+        if (animator && animator.isHuman)
+        {
+            kneel = animator.GetComponent<ProceduralKneel>();
+            if (!kneel) kneel = animator.gameObject.AddComponent<ProceduralKneel>();
+        }
 
         if (animator && duckUnderDoorways)
         {
@@ -255,6 +280,7 @@ public class CreatureAI : MonoBehaviour
             {
                 if (p.nameHash == ConfusedHash) hasConfused = true;
                 if (p.nameHash == StaggerHash) hasStagger = true;
+                if (p.nameHash == HitHash) hasHitLayer = true;
                 if (p.nameHash == InterruptHash) hasInterrupt = true;
             }
         }
@@ -279,6 +305,7 @@ public class CreatureAI : MonoBehaviour
         duckAmount = 0f;
         nextStaggerTime = 0f;
         staggerWeight = 0f;
+        if (kneel) kneel.amount = 0f;
         if (animator && animator.transform != transform) animator.transform.localRotation = modelBaseRotation;
 
         confusedUntil = 0f;
@@ -328,7 +355,7 @@ public class CreatureAI : MonoBehaviour
         }
 
         // closed door right ahead: blast it while pursuing, otherwise just push it open
-        bool busy = state == State.BlastDoor || state == State.Attack || state == State.WaitForPlayer || state == State.Stagger
+        bool busy = state == State.BlastDoor || state == State.Attack || state == State.WaitForPlayer || state == State.Stagger || state == State.Kneel
                     || (state == State.SmashWall && smashing);
         if (!busy)
         {
@@ -358,6 +385,7 @@ public class CreatureAI : MonoBehaviour
             case State.InspectWall: UpdateInspectWall(dt); break;
             case State.WaitForPlayer: UpdateWait(dt); break;
             case State.Stagger: UpdateStagger(dt); break;
+            case State.Kneel: UpdateKneel(dt); break;
             case State.Investigate: UpdateInvestigate(dt); break;
             case State.Search: UpdateSearch(dt); break;
             case State.Wander: Roam(home, wanderRadius, wanderPause, dt); break;
@@ -469,9 +497,28 @@ public class CreatureAI : MonoBehaviour
                 if (animator)
                 {
                     animator.ResetTrigger(AttackHash);
-                    if (hasStagger) animator.SetTrigger(StaggerHash);
+                    // replay the hit animation unless it's already playing (avoids queueing a second one)
+                    bool playing = animator.GetCurrentAnimatorStateInfo(0).IsName("Stagger")
+                                   || (animator.IsInTransition(0) && animator.GetNextAnimatorStateInfo(0).IsName("Stagger"));
+                    if (hasStagger && !playing) animator.SetTrigger(StaggerHash);
                 }
                 if (staggerSound) AudioSource.PlayClipAtPoint(staggerSound, transform.position + Vector3.up * eyeHeight, staggerVolume);
+                break;
+
+            case State.Kneel:
+                agent.ResetPath();
+                agent.velocity = Vector3.zero;
+                stateTimer = 0f;
+                smashing = false;
+                targetDoor = null;
+                targetWall = null;
+                risePlayed = false;
+                if (animator)
+                {
+                    animator.ResetTrigger(AttackHash);
+                    if (hasStagger) animator.ResetTrigger(StaggerHash);
+                }
+                if (kneelSound) AudioSource.PlayClipAtPoint(kneelSound, transform.position + Vector3.up * eyeHeight, staggerVolume);
                 break;
 
             case State.Investigate:
@@ -1102,28 +1149,96 @@ public class CreatureAI : MonoBehaviour
 
     // Called by a WeakPoint. Interrupts whatever he's doing (even mid-attack).
     // Returns false if he's already staggering or still in the cooldown.
+    // A shot to the weak point: he flinches (upper-body hit animation and a lurch) but keeps coming.
+    // Returns false while he's down on a knee.
     public bool Stagger(Vector3 hitDirection)
     {
-        if (state == State.Stagger || Time.time < nextStaggerTime || !agent.isOnNavMesh) return false;
+        if (state == State.Kneel) return false;
 
         hitDirection.y = 0f;
         staggerDir = hitDirection.sqrMagnitude > 0.001f ? hitDirection.normalized : -transform.forward;
-        EnterState(State.Stagger);
+        flinchTime = Time.time;
+
+        if (animator)
+        {
+            if (hasHitLayer) animator.SetTrigger(HitHash);   // upper body only, legs keep walking
+            else if (!loggedNoHitLayer)
+            {
+                loggedNoHitLayer = true;
+                Debug.LogWarning($"{name}: no 'Hit' layer in the Animator, so no hit animation plays. " +
+                                 "Use Tools > Creature > Add Upper-Body Hit Layer.", this);
+            }
+        }
+        if (staggerSound) AudioSource.PlayClipAtPoint(staggerSound, transform.position + Vector3.up * eyeHeight, staggerVolume);
+        return true;
+    }
+    private bool loggedNoHitLayer;
+
+    public bool IsStaggered => Time.time - flinchTime < flinchDuration;
+    public bool IsKneeling => state == State.Kneel;
+    public float KneelTotalTime => kneelDownTime + kneelDuration + kneelRiseTime;
+
+    // Drops him to one knee for a while (called by a WeakPoint once it has taken enough damage).
+    public bool Kneel(Vector3 hitDirection)
+    {
+        if (state == State.Kneel || !agent.isOnNavMesh || !kneel) return false;
+        hitDirection.y = 0f;
+        staggerDir = hitDirection.sqrMagnitude > 0.001f ? hitDirection.normalized : -transform.forward;
+        EnterState(State.Kneel);
         return true;
     }
 
-    public bool IsStaggered => state == State.Stagger;
+    private void UpdateKneel(float dt)
+    {
+        stateTimer += dt;
+        float down = Mathf.Max(0.05f, kneelDownTime), rise = Mathf.Max(0.05f, kneelRiseTime);
+
+        // knocked back a little as he buckles
+        if (stateTimer < 0.25f) agent.Move(staggerDir * flinchKnockback * 3f * (1f - stateTimer / 0.25f) * dt);
+
+        float amount;
+        if (stateTimer < down)
+        {
+            // sinks fast, overshoots a touch, then settles (a heavy slump)
+            float t = stateTimer / down;
+            amount = 1f + Mathf.Sin(t * Mathf.PI) * 0.08f - Mathf.Pow(1f - t, 3f);
+        }
+        else if (stateTimer < down + kneelDuration)
+        {
+            amount = 1f;
+        }
+        else
+        {
+            if (!risePlayed)
+            {
+                risePlayed = true;
+                if (riseSound) AudioSource.PlayClipAtPoint(riseSound, transform.position + Vector3.up * eyeHeight, staggerVolume);
+            }
+            // pushes up slowly at first, then stands
+            float t = Mathf.Clamp01((stateTimer - down - kneelDuration) / rise);
+            amount = 1f - t * t * (3f - 2f * t);
+        }
+        if (kneel) kneel.amount = Mathf.Clamp01(amount);
+
+        if (stateTimer >= down + kneelDuration + rise)
+        {
+            if (kneel) kneel.amount = 0f;
+            lastSeenTime = Time.time; // furious: straight back to the chase
+            if (player) lastKnownPos = player.position;
+            EnterState(knockdown && knockdown.IsKnockedDown ? State.WaitForPlayer : State.Chase);
+        }
+    }
 
     private void UpdateStagger(float dt)
     {
         stateTimer += dt;
 
         // shoved back over the first 0.3 s, fastest at the moment of impact
-        const float pushTime = 0.3f;
+        const float pushTime = 0.2f;
         if (stateTimer < pushTime)
-            agent.Move(staggerDir * (staggerKnockback / pushTime) * 2f * (1f - stateTimer / pushTime) * dt);
+            agent.Move(staggerDir * (flinchKnockback / pushTime) * 2f * (1f - stateTimer / pushTime) * dt);
 
-        if (stateTimer >= staggerDuration)
+        if (stateTimer >= flinchDuration)
         {
             nextStaggerTime = Time.time + staggerCooldown;
             lastSeenTime = Time.time; // he's angry now: straight back to the chase
@@ -1138,9 +1253,10 @@ public class CreatureAI : MonoBehaviour
         if (!animator || animator.transform == transform) return;
 
         float target = 0f;
-        if (state == State.Stagger)
+        float since = Time.time - flinchTime;
+        if (since < flinchDuration && state != State.Kneel)
         {
-            float t = stateTimer / Mathf.Max(staggerDuration, 0.01f);
+            float t = since / Mathf.Max(flinchDuration, 0.01f);
             target = t < 0.12f ? t / 0.12f : 1f - Mathf.SmoothStep(0f, 1f, (t - 0.12f) / 0.88f);
         }
         staggerWeight = Mathf.MoveTowards(staggerWeight, target, Time.deltaTime * 12f);
@@ -1158,7 +1274,7 @@ public class CreatureAI : MonoBehaviour
 
     private void UpdateRotation(float dt)
     {
-        if (state == State.Stagger) return; // reeling, not turning
+        if (state == State.Stagger || state == State.Kneel) return; // down, not turning
         Vector3 lookDir;
 
         bool nearWall = !agent.hasPath || agent.remainingDistance < 1.5f;

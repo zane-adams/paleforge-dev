@@ -20,8 +20,17 @@ public class PlayerMotor : MonoBehaviour
     [Tooltip("Extra headroom required above the standing height.")]
     public float headroomMargin = 0.05f;
 
+    [Header("Walls")]
+    [Tooltip("Walking into a wall more head-on than this (degrees) stops you dead instead of sliding along it.")]
+    [Range(0f, 90f)] public float wallStopAngle = 45f;
+    [Tooltip("What counts as a wall.")]
+    public LayerMask wallMask = ~0;
+
     [HideInInspector] public float currentSpeed;
+    /// <summary>How fast the player actually moved sideways this frame (0 when pressed against a wall).</summary>
+    public float ActualSpeed { get; private set; }
     [HideInInspector] public float externalSpeedMultiplier = 1f; // e.g. slowed while aiming
+    [HideInInspector] public float hitSlowMultiplier = 1f;       // slowed while recovering from a hit
 
     /// <summary>Where the player is trying to move this frame (world space, m/s), even if blocked.</summary>
     public Vector3 DesiredVelocity { get; private set; }
@@ -79,17 +88,59 @@ public class PlayerMotor : MonoBehaviour
         moveDirection.x = input.x;
         moveDirection.z = input.y;
 
-        float moveSpeed = speed * SpeedMultiplier * externalSpeedMultiplier;
+        float moveSpeed = speed * SpeedMultiplier * externalSpeedMultiplier * hitSlowMultiplier;
 
         // intended horizontal speed, independent of frame timing
         currentSpeed = Mathf.Clamp01(input.magnitude) * moveSpeed;
         DesiredVelocity = transform.TransformDirection(moveDirection) * moveSpeed;
 
-        controller.Move(transform.TransformDirection(moveDirection) * moveSpeed * Time.deltaTime);
+        Vector3 move = transform.TransformDirection(moveDirection) * moveSpeed * Time.deltaTime;
+        if (HeadOnIntoWall(move)) move = Vector3.zero; // stop dead rather than grinding along it
+
+        Vector3 before = transform.position;
+        controller.Move(move);
+        Vector3 moved = transform.position - before;
+        moved.y = 0f;
+        ActualSpeed = Time.deltaTime > 0f ? moved.magnitude / Time.deltaTime : 0f;
+        currentSpeed = Mathf.Min(currentSpeed, ActualSpeed); // bob and footsteps follow real movement
+
         playerVelocity.y += gravity * Time.deltaTime;
         if (isGrounded && playerVelocity.y < 0)
             playerVelocity.y = -2f;
         controller.Move(playerVelocity * Time.deltaTime);
+    }
+
+    private readonly RaycastHit[] wallHits = new RaycastHit[8];
+
+    // Is this move pushing almost straight into a wall (forwards, backwards or sideways)?
+    private bool HeadOnIntoWall(Vector3 move)
+    {
+        Vector3 flat = new Vector3(move.x, 0f, move.z);
+        float len = flat.magnitude;
+        if (len < 0.00001f) return false;
+        Vector3 dir = flat / len;
+
+        float r = controller.radius * 0.95f;
+        Vector3 c = transform.TransformPoint(controller.center);
+        float half = Mathf.Max(0f, controller.height * 0.5f - controller.radius);
+        Vector3 top = c + Vector3.up * half;
+        Vector3 bottom = c - Vector3.up * half + Vector3.up * controller.stepOffset; // ignore small steps and kerbs
+        if (bottom.y > top.y) bottom.y = top.y;
+
+        int n = Physics.CapsuleCastNonAlloc(bottom, top, r, dir, wallHits, len + controller.skinWidth + 0.03f,
+                                            wallMask, QueryTriggerInteraction.Ignore);
+        float cosStop = Mathf.Cos(wallStopAngle * Mathf.Deg2Rad);
+        for (int i = 0; i < n; i++)
+        {
+            RaycastHit h = wallHits[i];
+            if (!h.collider || h.collider.transform.IsChildOf(transform)) continue;
+            if (h.distance <= 0f) continue;
+            if (h.collider.GetComponentInParent<Door>()) continue;  // doors get pushed open, not stopped at
+            if (Mathf.Abs(h.normal.y) > 0.5f) continue;              // floors and ramps aren't walls
+            Vector3 nrm = new Vector3(h.normal.x, 0f, h.normal.z).normalized;
+            if (Vector3.Dot(-dir, nrm) >= cosStop) return true;
+        }
+        return false;
     }
 
     public void Jump()

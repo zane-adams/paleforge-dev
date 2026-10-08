@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: cebd38555a4f7ff4e905c0801feff3ad
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 9100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 220537
+  packageName: Zombie Animations Set
+  packageVersion: 1.3.0
+  assetPath: Assets/Zombie_Animations/Art/AnimationControllers/Zombie_Crawl_Turn_Left90.controller
+  uploadId: 956184

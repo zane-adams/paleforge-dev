@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: ed892e08499b71a43ae5fe6d6e05ed19
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 9100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 220537
+  packageName: Zombie Animations Set
+  packageVersion: 1.3.0
+  assetPath: Assets/Zombie_Animations/Art/AnimationControllers/Zombie_HitReact_Legs_To_CrawlIdle.controller
+  uploadId: 956184

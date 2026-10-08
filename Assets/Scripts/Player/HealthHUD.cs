@@ -93,7 +93,8 @@ public class HealthHUD : MonoBehaviour
 
         // visibility
         showTimer -= dt;
-        bool show = showAction.IsPressed() || showTimer > 0f;
+        // Tab opens the inventory (which has its own heart monitor) once there is one
+        bool show = ((showAction.IsPressed() && !Inventory.Instance) || showTimer > 0f) && !GameMenu.Open;
         group.alpha = Mathf.MoveTowards(group.alpha, show ? 1f : 0f, dt * fadeSpeed);
 
         // ease the monitor toward the current condition

@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: b64429538f4d9334280b59e23cd8e639
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 9100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 220537
+  packageName: Zombie Animations Set
+  packageVersion: 1.3.0
+  assetPath: Assets/Zombie_Animations/Art/AnimationControllers/Zombie_Run_01_Back_InPlace.controller
+  uploadId: 956184

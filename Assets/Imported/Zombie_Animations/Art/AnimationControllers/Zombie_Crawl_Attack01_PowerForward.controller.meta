@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: 190aff2082f13fb4790ae440546982c7
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 9100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 220537
+  packageName: Zombie Animations Set
+  packageVersion: 1.3.0
+  assetPath: Assets/Zombie_Animations/Art/AnimationControllers/Zombie_Crawl_Attack01_PowerForward.controller
+  uploadId: 956184

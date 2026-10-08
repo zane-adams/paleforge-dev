@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: 5fb6fc9535106f94aae65cb5ff88b934
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 9100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 220537
+  packageName: Zombie Animations Set
+  packageVersion: 1.3.0
+  assetPath: Assets/Zombie_Animations/Art/AnimationControllers/Zombie_Walk_01_BackLeft_InPlace.controller
+  uploadId: 956184

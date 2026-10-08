@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: 4bf0919a6fc72f34293b96dd8df8a59f
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 9100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 220537
+  packageName: Zombie Animations Set
+  packageVersion: 1.3.0
+  assetPath: Assets/Zombie_Animations/Art/AnimationControllers/Zombie_Run_01_ForwardRight_InPlace.controller
+  uploadId: 956184

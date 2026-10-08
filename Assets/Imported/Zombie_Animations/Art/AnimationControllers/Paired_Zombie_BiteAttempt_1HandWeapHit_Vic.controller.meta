@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: ceddffb33d8d843448157a16d0bff5a2
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 9100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 220537
+  packageName: Zombie Animations Set
+  packageVersion: 1.3.0
+  assetPath: Assets/Zombie_Animations/Art/AnimationControllers/Paired_Zombie_BiteAttempt_1HandWeapHit_Vic.controller
+  uploadId: 956184
