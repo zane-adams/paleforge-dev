@@ -18,6 +18,14 @@ public class InteractArrow : MonoBehaviour
     [Tooltip("Optional. Put the arrow exactly here instead of above the object (the offset is ignored).")]
     public Transform anchor;
     [HideInInspector] public bool visible;
+
+    // Hides it straight away (no fade), e.g. when the player starts using the thing.
+    public void HideNow()
+    {
+        visible = false;
+        alpha = 0f;
+        if (sr) sr.enabled = false;
+    }
     [Tooltip("The camera it faces. Empty = the player's camera (or Main Camera).")]
     public Camera viewCamera;
 
@@ -47,7 +55,7 @@ public class InteractArrow : MonoBehaviour
 
     void LateUpdate()
     {
-        alpha = Mathf.MoveTowards(alpha, visible ? 1f : 0f, Time.deltaTime * fadeSpeed);
+        alpha = Mathf.MoveTowards(alpha, visible ? 1f : 0f, Time.unscaledDeltaTime * fadeSpeed);   // still fades while the game is paused
         sr.enabled = alpha > 0.001f;
         if (!sr.enabled) return;
 

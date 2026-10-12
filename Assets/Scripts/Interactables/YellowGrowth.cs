@@ -188,7 +188,7 @@ public class YellowGrowth : MonoBehaviour
     IEnumerator Interact()
     {
         talking = true;
-        arrow.visible = false;
+        arrow.HideNow();
         LookedAt = false;
         InventoryItem picked = null;
         bool paused = false, popped = false, hurt = false;

@@ -319,7 +319,7 @@ public class Inventory : MonoBehaviour
     void Update()
     {
         // safety net: the game says a menu is open but none is, so unpause and carry on
-        if (!IsOpen && !busy && !ExamineView.IsBusy && !DocumentView.IsBusy && !DoorLockView.IsBusy && !YellowGrowth.IsBusy && GameMenu.Open)
+        if (!IsOpen && !busy && !ExamineView.IsBusy && !DocumentView.IsBusy && !DoorLockView.IsBusy && !YellowGrowth.IsBusy && !FuseBox.IsBusy && GameMenu.Open)
         {
             stuckTimer += Time.unscaledDeltaTime;
             if (stuckTimer > 0.5f)
