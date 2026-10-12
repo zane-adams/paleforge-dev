@@ -16,4 +16,11 @@ public class ZombieHitbox : MonoBehaviour, IShootable
         if (!zombie) zombie = GetComponentInParent<ZombieAI>();
         if (zombie) zombie.TakeHit(this, hit.point, direction, damage);
     }
+
+    // Knife hits: hurt and bleed, but never sever limbs or explode the head.
+    public void OnMelee(RaycastHit hit, Vector3 direction, float damage)
+    {
+        if (!zombie) zombie = GetComponentInParent<ZombieAI>();
+        if (zombie) zombie.TakeMeleeHit(this, hit.point, direction, damage);
+    }
 }

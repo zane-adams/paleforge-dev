@@ -3,11 +3,13 @@ using UnityEngine.UI;
 
 // A short line of text near the bottom of the screen, e.g. "Press F to turn the flashlight on and off".
 // HintToast.Show("text", seconds) from anywhere. Created automatically.
+// Button tokens like {DpadUp} show as controller icons (see InputHints).
 public class HintToast : MonoBehaviour
 {
     private static HintToast instance;
     private CanvasGroup group;
-    private Text text;
+    private HintLine text;
+    private RectTransform back;
     private float timer;
 
     public static void Show(string message, float seconds = 4f)
@@ -19,7 +21,8 @@ public class HintToast : MonoBehaviour
             instance = go.AddComponent<HintToast>();
             instance.Build();
         }
-        instance.text.text = message;
+        instance.text.Content = message;
+        instance.Fit();
         instance.timer = seconds;
     }
 
@@ -36,8 +39,15 @@ public class HintToast : MonoBehaviour
         r.anchoredPosition = new Vector2(0f, 150f);
         r.sizeDelta = new Vector2(900f, 56f);
 
-        text = UIUtil.Text("Text", r, UIUtil.DefaultFont(), 28, new Color(0.95f, 0.93f, 0.88f), TextAnchor.MiddleCenter);
-        UIUtil.Stretch(text.rectTransform, 6f);
+        back = r;
+        text = HintLine.Create("Text", r, UIUtil.DefaultFont(), 28, new Color(0.95f, 0.93f, 0.88f), TextAnchor.MiddleCenter);
+        UIUtil.Stretch(text.Rect, 6f);
+    }
+
+    // widen the dark box for long lines
+    void Fit()
+    {
+        back.sizeDelta = new Vector2(Mathf.Max(900f, text.Width() + 60f), 56f);
     }
 
     void Update()

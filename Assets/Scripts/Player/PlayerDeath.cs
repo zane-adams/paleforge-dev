@@ -44,6 +44,7 @@ public class PlayerDeath : MonoBehaviour
     private GameObject canvasObject;
     private Image darken, band;
     private Text title, prompt;
+    private HintLine padPrompt;   // the prompt with a button icon, when using a controller
 
     private bool waitingForRetry;
     private bool respawning;
@@ -60,6 +61,9 @@ public class PlayerDeath : MonoBehaviour
         foreach (InputBinding b in retryAction.bindings)
             if (b.path == "<Keyboard>/numpadEnter") hasNumpad = true;
         if (!hasNumpad) retryAction.AddBinding("<Keyboard>/numpadEnter");
+        // controller: Cross or Options
+        InputHints.EnsureBinding(retryAction, "<Gamepad>/buttonSouth");
+        InputHints.EnsureBinding(retryAction, "<Gamepad>/start");
     }
 
     void OnEnable() => retryAction.Enable();
@@ -101,6 +105,15 @@ public class PlayerDeath : MonoBehaviour
             c.a = 0.45f + 0.55f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 2f));
             prompt.color = c;
         }
+    }
+
+    // On a controller the plain prompt hides and the icon version copies its fade and blink.
+    void LateUpdate()
+    {
+        if (!prompt || !padPrompt) return;
+        bool pad = InputHints.UsingGamepad;
+        prompt.enabled = !pad;
+        padPrompt.Alpha = pad ? prompt.color.a : 0f;
     }
 
     IEnumerator DeathSequence()
@@ -239,6 +252,9 @@ public class PlayerDeath : MonoBehaviour
         // prompt
         prompt = NewText("Prompt", canvasObject.transform, font, "Press ENTER to try again", 30, new Color(0.85f, 0.85f, 0.85f));
         Stretch(prompt.rectTransform, new Vector2(0f, 0.3f), new Vector2(1f, 0.38f));
+        padPrompt = HintLine.Create("Controller Prompt", canvasObject.transform, font, 30, new Color(0.85f, 0.85f, 0.85f), TextAnchor.MiddleCenter);
+        Stretch(padPrompt.Rect, new Vector2(0f, 0.3f), new Vector2(1f, 0.38f));
+        padPrompt.Content = "Press {Cross} to try again";
 
         canvasObject.SetActive(false);
     }
@@ -275,4 +291,4 @@ public class PlayerDeath : MonoBehaviour
         rt.offsetMin = Vector2.zero;
         rt.offsetMax = Vector2.zero;
     }
-}
+}

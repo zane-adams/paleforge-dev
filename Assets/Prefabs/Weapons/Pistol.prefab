@@ -1,0 +1,110 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1001 &3864480311426940300
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: -8679921383154817045, guid: b50f4fc18889ef84289792ced3a3df5a, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 0.03
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: b50f4fc18889ef84289792ced3a3df5a, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 0.03
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: b50f4fc18889ef84289792ced3a3df5a, type: 3}
+      propertyPath: m_LocalScale.z
+      value: 0.03
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: b50f4fc18889ef84289792ced3a3df5a, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: -4.29
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: b50f4fc18889ef84289792ced3a3df5a, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0.166
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: b50f4fc18889ef84289792ced3a3df5a, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 4.767
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: b50f4fc18889ef84289792ced3a3df5a, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 0.6500179
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: b50f4fc18889ef84289792ced3a3df5a, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0.6500179
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: b50f4fc18889ef84289792ced3a3df5a, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: -0.27834648
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: b50f4fc18889ef84289792ced3a3df5a, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0.27834648
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: b50f4fc18889ef84289792ced3a3df5a, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 90
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: b50f4fc18889ef84289792ced3a3df5a, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: b50f4fc18889ef84289792ced3a3df5a, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 46.363
+      objectReference: {fileID: 0}
+    - target: {fileID: 919132149155446097, guid: b50f4fc18889ef84289792ced3a3df5a, type: 3}
+      propertyPath: m_Name
+      value: Pistol
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects:
+    - {fileID: 8443463603017725550, guid: b50f4fc18889ef84289792ced3a3df5a, type: 3}
+    - {fileID: -4557372120565491108, guid: b50f4fc18889ef84289792ced3a3df5a, type: 3}
+    m_AddedGameObjects: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: b50f4fc18889ef84289792ced3a3df5a, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 2750816815062829366}
+  m_SourcePrefab: {fileID: 100100000, guid: b50f4fc18889ef84289792ced3a3df5a, type: 3}
+--- !u!1 &4134319368577925341 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: b50f4fc18889ef84289792ced3a3df5a, type: 3}
+  m_PrefabInstance: {fileID: 3864480311426940300}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &2750816815062829366
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4134319368577925341}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5316ad0584cbfa74a9b4cde79c97854b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ItemPickup
+  promptMessage: 
+  itemName: Glonk 17
+  description: A security officer's 9mm handgun. Someone left it behind in a hurry.
+    Better than nothing.
+  kind: 2
+  viewRotation: {x: 15, y: -35, z: 0}
+  ammoAmount: 15
+  knifeDurability: 100
+  showExamineScreen: 1
+  useDistance: 1.8
+  directLookMargin: 2
+  useAngle: 80
+  pickupSound: {fileID: 0}
+  examineCloseSound: {fileID: 0}
+  volume: 0.8
+  hintTime: 5
+  lastKind: 2

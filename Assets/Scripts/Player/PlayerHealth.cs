@@ -34,6 +34,9 @@ public class PlayerHealth : MonoBehaviour
     public event Action Died;
     public event Action Revived;
 
+    // Something that can soften incoming blows (the knife's guard). Gets the damage, returns what's actually taken.
+    [NonSerialized] public Func<float, float> DamageFilter;
+
     void Awake()
     {
         Current = maxHealth;
@@ -42,6 +45,8 @@ public class PlayerHealth : MonoBehaviour
     public void TakeDamage(float amount)
     {
         if (IsDead || amount <= 0f) return;
+        if (DamageFilter != null) amount = DamageFilter(amount);
+        if (amount <= 0f) return;
 
         Condition before = State;
         Current = Mathf.Max(0f, Current - amount);

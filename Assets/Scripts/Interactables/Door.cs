@@ -7,6 +7,8 @@ using UnityEngine.AI;
 // The player pushes it open by walking into it; the moment they stop touching it, an elastic pull
 // snaps it back shut. It measures itself from its meshes and builds its own upright hinge at runtime,
 // so the model's pivot, axes and import rotation don't matter.
+// Locked: it won't move for the player or enemies. Press E on it to try it (see DoorLock.cs).
+// Two doors under the same parent, side by side, are a double door: they lock and unlock together.
 public class Door : MonoBehaviour
 {
     public enum HingeSide { Left, Right }
@@ -48,6 +50,27 @@ public class Door : MonoBehaviour
     public float driftStiffness = 3f;
     public float driftDamping = 3f;
 
+    [Header("Lock")]
+    [Tooltip("Locked doors don't open for the player or enemies. Press E on one to try it.")]
+    public bool locked = false;
+    [Tooltip("The item that unlocks it (from the Item Pickups in the scene). None = it can't be unlocked with an item " +
+             "(call Unlock() from a script, e.g. for the cell doors).")]
+    [KeyItem] public string keyItem = "";
+    [Tooltip("Take the key out of the inventory after using it.")]
+    public bool useUpKey = false;
+    [Tooltip("Optional: where the lock / handle is, for the close-up. Empty = worked out from the door.")]
+    public Transform lockPoint;
+    [Tooltip("How far the lock arrow sits out from the door, towards the player (metres).")]
+    public float lockArrowOut = 0.18f;
+    [Tooltip("Tick if the key goes into the lock the wrong way round (handle first) in the unlock close-up.")]
+    public bool flipKeyModel = false;
+    [Tooltip("Extra turn of the key in the unlock close-up (degrees). Z spins it round the way it goes in.")]
+    public Vector3 keyRotation = new Vector3(180f, 0f, 90f);
+    [Tooltip("Played when the player tries the locked door (empty = a built-in rattle).")]
+    public AudioClip lockedSound;
+    [Tooltip("Played when it's unlocked (empty = a built-in clunk).")]
+    public AudioClip unlockSound;
+
     [Header("Sound")]
     public AudioClip openSound;
     public AudioClip blastSound;
@@ -75,9 +98,43 @@ public class Door : MonoBehaviour
     private float blastTimer;
 
     private Collider[] colliders;
+    private Transform originalParent;
+    private readonly List<Door> partners = new List<Door>();
+    private float rattle;
+    private NavMeshObstacle blocker;
+    private InteractArrow lockArrow;           // the arrow billboard on the lock
+    private static int lockLookFrame = -10;
+    private int aimedFrame = -10;              // last frame the player was looking at this door
+    /// <summary>True while the player is looking right at a locked door's lock (lights up the centre dot).</summary>
+    public static bool LockLookedAt
+    {
+        get { int d = Time.frameCount - lockLookFrame; return d >= 0 && d <= 1; }
+    }
+
+    // statics keep their values between Play sessions (no domain reload), so clear them each time
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics()
+    {
+        lockLookFrame = -10;
+        All.Clear();
+    }
+
+    public bool Locked => locked;
+    /// <summary>The key for this door (or its other half).</summary>
+    public string KeyItem
+    {
+        get
+        {
+            if (!string.IsNullOrEmpty(keyItem)) return keyItem;
+            foreach (Door d in partners) if (d && !string.IsNullOrEmpty(d.keyItem)) return d.keyItem;
+            return "";
+        }
+    }
     private Transform player;
     private CharacterController playerController;
     private PlayerMotor playerMotor;
+    private InputManager playerInput;
+    private Camera playerCam;
     private NavMeshAgent[] agents;
 
     void Reset()
@@ -107,6 +164,7 @@ public class Door : MonoBehaviour
         Width = width;
         TopY = topY;
 
+        originalParent = transform.parent;
         hinge = new GameObject(name + " Hinge").transform;
         hinge.SetPositionAndRotation(hingePos, Quaternion.LookRotation(forward, Vector3.up));
         hinge.SetParent(transform.parent, true);
@@ -127,14 +185,218 @@ public class Door : MonoBehaviour
             player = p.transform;
             playerController = p.GetComponent<CharacterController>();
             playerMotor = p.GetComponent<PlayerMotor>();
+            playerInput = p.GetComponent<InputManager>();
+            PlayerLook look = p.GetComponent<PlayerLook>();
+            playerCam = look && look.cam ? look.cam : Camera.main;
         }
         agents = FindObjectsByType<NavMeshAgent>(FindObjectsSortMode.None);
+
+        // a double door: another door under the same parent, right next to this one
+        partners.Clear();
+        if (originalParent)
+            foreach (Door d in All)
+                if (d && d != this && d.originalParent == originalParent && d.hinge
+                    && FlatDistance(d.Center, Center) < (d.Width + Width) * 0.75f + 0.3f) partners.Add(d);
+        foreach (Door d in partners) if (d.locked) locked = true;   // either half locked = both locked
+        ApplyLock();
+    }
+
+    // ---------------- locking ----------------
+
+    public void Unlock() { foreach (Door d in Group()) d.SetLocked(false); }
+    public void Lock() { foreach (Door d in Group()) d.SetLocked(true); }
+
+    List<Door> Group()
+    {
+        var g = new List<Door> { this };
+        foreach (Door d in partners) if (d) g.Add(d);
+        return g;
+    }
+
+    void SetLocked(bool value)
+    {
+        locked = value;
+        ApplyLock();
+        MapDoor md = FindMapDoor();
+        if (md) md.locked = value;   // updates the map (only shows once the player has seen the door)
+    }
+
+    // Can be pressed on while locked; blocks enemy paths while locked.
+    void ApplyLock()
+    {
+        if (locked && colliders != null)
+            foreach (Collider c in colliders)
+                if (c && !c.isTrigger && !c.GetComponent<DoorInteract>()) c.gameObject.AddComponent<DoorInteract>().door = this;
+
+        if (locked && !blocker && hinge)
+        {
+            // a NavMesh hole in the doorway, so enemies path around instead of walking into it
+            var go = new GameObject(name + " Lock Blocker");
+            go.transform.SetParent(originalParent, false);
+            float h = Mathf.Max(0.5f, TopY - Center.y);
+            go.transform.SetPositionAndRotation(Center + Vector3.up * h * 0.5f, Quaternion.LookRotation(Forward, Vector3.up));
+            blocker = go.AddComponent<NavMeshObstacle>();
+            blocker.shape = NavMeshObstacleShape.Box;
+            blocker.size = new Vector3(Width, h, 0.3f);
+            blocker.carving = true;
+        }
+        if (blocker) blocker.enabled = locked;
+    }
+
+    // The player pressed E on it.
+    public void Inspect()
+    {
+        if (locked) DoorLockView.Show(this);
+    }
+
+    // Locked doors listen for E themselves (so it works whatever layer the door is on,
+    // and when a frame or parent collider is in the way of the normal interact ray).
+    void CheckInspect()
+    {
+        if (!playerInput || !playerInput.enabled || !playerInput.onFoot.enabled || GameMenu.Open || !playerCam) return;
+        if (!playerInput.onFoot.Interact.WasPressedThisFrame()) return;
+
+        Vector3 o = playerCam.transform.position, f = playerCam.transform.forward;
+        if (FlatDistance(o, Center) > Width + 2.5f) return;
+
+        bool aimed = AimedAt(3f);
+        if (!aimed)
+        {
+            // nothing solid hit: still counts if you're close and looking at the doorway
+            Vector3 to = Center + Vector3.up * 1f - o;
+            aimed = to.magnitude < 2.2f && Vector3.Angle(f, to) < 25f;
+        }
+        if (aimed) Inspect();
+    }
+
+    // Is the middle of the screen on this door (either half of a double door, or its frame)?
+    bool AimedAt(float range)
+    {
+        if (!playerCam) return false;
+        Vector3 o = playerCam.transform.position, f = playerCam.transform.forward;
+        if (FlatDistance(o, Center) > Width + range) return false;
+        if (!Physics.Raycast(o, f, out RaycastHit hit, range, ~0, QueryTriggerInteraction.Ignore)) return false;
+        Transform t = hit.collider.transform;
+        if (t.IsChildOf(hinge)) return true;
+        foreach (Door d in partners) if (d && d.hinge && t.IsChildOf(d.hinge)) return true;
+        // something else under the same parent (a frame): only if the hit is right in the doorway opening
+        return originalParent && t.IsChildOf(originalParent) && InDoorway(hit.point);
+    }
+
+    bool InDoorway(Vector3 p)
+    {
+        Vector3 d = p - Center;
+        float across = Mathf.Abs(Vector3.Dot(d, Right));
+        float through = Mathf.Abs(Vector3.Dot(d, Forward));
+        float half = Width * 0.5f;
+        foreach (Door o in partners) if (o) half = Mathf.Max(half, Mathf.Abs(Vector3.Dot(o.Center - Center, Right)) + o.Width * 0.5f);
+        return across <= half + 0.15f && through <= 0.35f && p.y >= Center.y - 0.1f && p.y <= TopY + 0.2f;
+    }
+
+    // Where the lock / handle is.
+    Vector3 LockPosition()
+    {
+        Vector3 leaf = hingeSide == HingeSide.Left ? Right : -Right;   // hinge -> handle edge
+        return lockPoint ? lockPoint.position : hinge.position + leaf * Mathf.Max(0.1f, Width - 0.12f) + Vector3.up * 1f;
+    }
+
+    // The lock, and the direction straight out of the door towards the viewer (for the key going in).
+    public void LockSpot(Vector3 viewer, out Vector3 lockPos, out Vector3 outward)
+    {
+        lockPos = LockPosition();
+        outward = Forward * (Vector3.Dot(viewer - Center, Forward) >= 0f ? 1f : -1f);
+    }
+
+    // A double door shows one arrow, on the half that comes first.
+    bool ShowsMarker()
+    {
+        foreach (Door d in partners) if (d && d.GetInstanceID() < GetInstanceID()) return false;
+        return true;
+    }
+
+    static bool Recent(int frame) { int d = Time.frameCount - frame; return d >= 0 && d <= 1; }
+
+    // Looking at a locked door lights up the centre dot, and then the arrow shows on its lock.
+    void UpdateLockMarker()
+    {
+        if (locked && !GameMenu.Open && AimedAt(2.6f))
+        {
+            aimedFrame = Time.frameCount;
+            lockLookFrame = Time.frameCount;   // the centre dot
+            if (!lockArrow) AimDot.Ensure();
+        }
+        bool show = locked && ShowsMarker();
+        if (show && !lockArrow)
+        {
+            var go = new GameObject(name + " Lock Marker");
+            go.transform.position = LockPosition();
+            go.transform.SetParent(transform, true);
+            lockArrow = go.AddComponent<InteractArrow>();
+            lockArrow.offset = new Vector3(0f, 0.08f, 0f);
+            lockArrow.size = 0.12f;
+            AimDot.Ensure();
+        }
+        if (!lockArrow) return;
+        bool active = show && !GameMenu.Open;   // gone during the close-up and menus
+        if (lockArrow.gameObject.activeSelf != active) lockArrow.gameObject.SetActive(active);
+        if (!active || !playerCam) return;
+
+        // out in front of the door on the player's side, so it isn't buried in it
+        Vector3 side = Forward * (Vector3.Dot(playerCam.transform.position - Center, Forward) >= 0f ? 1f : -1f);
+        lockArrow.transform.position = LockPosition() + side * lockArrowOut;
+
+        // shown while the player looks at either half
+        bool looking = Recent(aimedFrame);
+        foreach (Door d in partners) if (d && Recent(d.aimedFrame)) looking = true;
+        lockArrow.visible = looking;
+    }
+
+    public bool Fits(InventoryItem item)
+    {
+        string key = KeyItem;
+        return item != null && !string.IsNullOrEmpty(key) && (item.id == key || item.displayName == key);
+    }
+
+    public void SetRattle(float degrees) => rattle = degrees;
+
+    // Where the camera goes for the close-up of the lock: an angled view from the player's side.
+    public void LockView(Vector3 viewer, out Vector3 camPos, out Quaternion camRot)
+    {
+        Vector3 leaf = hingeSide == HingeSide.Left ? Right : -Right;   // hinge -> handle edge
+        Vector3 lockPos = LockPosition();
+        Vector3 side = Forward * (Vector3.Dot(viewer - Center, Forward) >= 0f ? 1f : -1f);
+        camPos = lockPos + side * 0.55f - leaf * 0.28f + Vector3.up * 0.12f;
+        camRot = Quaternion.LookRotation(lockPos - camPos, Vector3.up);
+    }
+
+    // Puts the door (both halves of a double door) on the map, showing whether it's locked.
+    public void AddToMap()
+    {
+        MapDoor md = FindMapDoor();
+        if (!md) md = gameObject.AddComponent<MapDoor>();
+        List<Door> g = Group();
+        Vector3 mid = Vector3.zero;
+        float width = 0f;
+        foreach (Door d in g) { mid += d.Center; width += d.Width; }
+        mid /= g.Count;
+        md.SetShape(mid + Vector3.up, Right, width);
+        md.SetLocked(locked);
+    }
+
+    MapDoor FindMapDoor()
+    {
+        foreach (Door d in Group())
+        {
+            MapDoor md = d.GetComponent<MapDoor>();
+            if (md) return md;
+        }
+        return null;
     }
 
     // First contact: a kick away from the pusher. pushDirection = the way they face/move.
     public void Open(Vector3 pushDirection, float strength = 1f)
     {
-        if (IsOpen) return;
+        if (IsOpen || locked) return;
         Kick(pushDirection, pushSpeed * strength);
         if (openSound) AudioSource.PlayClipAtPoint(openSound, Center, volume);
     }
@@ -142,6 +404,7 @@ public class Door : MonoBehaviour
     // Violent open: slams to the stop and bounces.
     public void Blast(Vector3 pushDirection)
     {
+        if (locked) return;
         Kick(pushDirection, blastSpeed);
         blastedOpen = !bandAfterBlast;
         blastTimer = 0f;
@@ -176,6 +439,8 @@ public class Door : MonoBehaviour
     void Update()
     {
         if (!hinge) return;
+        if (locked) CheckInspect();
+        UpdateLockMarker();
         float dt = Mathf.Min(Time.deltaTime, 0.05f);
 
         bool playerTouching = PlayerTouching(out Vector3 awayFromPlayer, out Vector3 contact);
@@ -195,7 +460,7 @@ public class Door : MonoBehaviour
                 drifting = true;
             }
         }
-        else if (playerTouching)
+        else if (playerTouching && !locked)
         {
             // the door moves exactly as fast as the player pushes it: ease forward to creep it open,
             // stop and it stays where it is, back off and the rubber band takes over
@@ -212,7 +477,7 @@ public class Door : MonoBehaviour
             if (along < follow) angularVelocity = sign * follow;
             if (angularVelocity * sign < 0f) angularVelocity = 0f; // never swing back into them
         }
-        else if (creatureNear && (Mathf.Abs(angle) > 2f || Mathf.Abs(angularVelocity) > 1f))
+        else if (creatureNear && !locked && (Mathf.Abs(angle) > 2f || Mathf.Abs(angularVelocity) > 1f))
         {
             // the creature is passing through: hold it wide open so it never swings into it
             float dir = Mathf.Abs(angle) > 2f ? Mathf.Sign(angle) : Mathf.Sign(angularVelocity);
@@ -251,7 +516,7 @@ public class Door : MonoBehaviour
         }
         if (angle == 0f) drifting = false;
 
-        hinge.localRotation = hingeBaseRotation * Quaternion.Euler(0f, angle, 0f);
+        hinge.localRotation = hingeBaseRotation * Quaternion.Euler(0f, angle + rattle, 0f);
     }
 
     // Is the player's capsule touching the door? Also returns the direction to push the door
@@ -403,4 +668,4 @@ public class Door : MonoBehaviour
         Gizmos.DrawLine(h, h + up);
         Gizmos.DrawSphere(h, 0.06f);
     }
-}
+}

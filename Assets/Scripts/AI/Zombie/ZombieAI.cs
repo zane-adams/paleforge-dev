@@ -1087,6 +1087,16 @@ public class ZombieAI : MonoBehaviour
     // ======================================================================
 
     // Called by ZombieHitbox for every bullet or pellet.
+    // Knife hits: hurt and bleed, but never cut off limbs or blow the head apart.
+    private bool meleeHit, burstNoDismember;
+    public void TakeMeleeHit(ZombieHitbox box, Vector3 point, Vector3 direction, float damage)
+    {
+        meleeHit = true;
+        burstNoDismember = true;
+        TakeHit(box, point, direction, damage);
+        meleeHit = false;
+    }
+
     public void TakeHit(ZombieHitbox box, Vector3 point, Vector3 direction, float damage)
     {
         int r = (int)box.region;
@@ -1109,13 +1119,15 @@ public class ZombieAI : MonoBehaviour
         if (state == State.Dying || state == State.Dead || state == State.Reviving || state == State.GettingUp) return;
 
         health -= dmg;
-        limbDamage[r] += damage;
+        if (!meleeHit) limbDamage[r] += damage;   // knife cuts don't build up toward losing a limb
     }
 
     // All the hits from this frame together (a shotgun's pellets count as one blast).
     void ProcessBurst()
     {
         hasBurst = false;
+        bool noDismember = burstNoDismember;
+        burstNoDismember = false;
         ZombieHitbox box = burstBox;
         Vector3 point = burstPoint, dir = burstDir.normalized;
         float total = burstTotal;
@@ -1138,7 +1150,7 @@ public class ZombieAI : MonoBehaviour
             {
                 case ZombieHitbox.Region.Head:
                     limbDamage[r] += corpse ? d : 0f;
-                    bool explode = !headDestroyed && (d >= headExplodeDamage
+                    bool explode = !noDismember && !headDestroyed && (d >= headExplodeDamage
                                    || (killing && Random.value < headExplodeOnKillChance)
                                    || (corpse && limbDamage[r] >= headExplodeDamage * 1.5f));
                     if (explode) { ExplodeHead(dir); gore = true; }
@@ -1154,7 +1166,7 @@ public class ZombieAI : MonoBehaviour
                 case ZombieHitbox.Region.LeftArm:
                 case ZombieHitbox.Region.RightArm:
                     if (corpse) limbDamage[r] += d;
-                    if (!armsBound && limbDamage[r] >= armSeverDamage)
+                    if (!armsBound && !noDismember && limbDamage[r] >= armSeverDamage)
                     {
                         bool left = region == ZombieHitbox.Region.LeftArm;
                         bool lower = bone == HumanBodyBones.LeftLowerArm || bone == HumanBodyBones.RightLowerArm
@@ -1520,7 +1532,7 @@ public class ZombieAI : MonoBehaviour
 
         foreach (Door door in Door.All)
         {
-            if (!door || door.IsOpen) continue;
+            if (!door || door.IsOpen || door.Locked) continue;   // locked doors don't open
             Vector3 to = door.Center - transform.position; to.y = 0f;
             if (to.magnitude > doorPushReach + door.Width * 0.5f) continue;
             if (Vector3.Dot(heading, to) <= 0f) continue;

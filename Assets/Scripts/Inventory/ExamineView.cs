@@ -19,7 +19,8 @@ public class ExamineView : MonoBehaviour
     private Canvas canvas;
     private CanvasGroup group;
     private RawImage backdrop, view;
-    private Text title, found, description, hints;
+    private Text title, found, description;
+    private HintLine hints;   // can show controller button icons
     private bool open, busy;
     private AudioSource audioSource;
 
@@ -66,7 +67,7 @@ public class ExamineView : MonoBehaviour
         found = UIUtil.Text("Found", canvas.transform, font, 26, new Color(0.75f, 0.75f, 0.72f), TextAnchor.MiddleCenter);
         Top(found.rectTransform, 70f, 40f);
         title = UIUtil.Text("Name", canvas.transform, font, 48, new Color(0.95f, 0.93f, 0.88f), TextAnchor.MiddleCenter);
-        title.fontStyle = FontStyle.Bold;
+        UIUtil.Bold(title);
         Top(title.rectTransform, 115f, 60f);
 
         description = UIUtil.Text("Description", canvas.transform, font, 26, new Color(0.88f, 0.87f, 0.83f), TextAnchor.UpperCenter);
@@ -77,8 +78,8 @@ public class ExamineView : MonoBehaviour
         dr.anchoredPosition = new Vector2(0f, 110f);
         dr.sizeDelta = new Vector2(0f, 110f);
 
-        hints = UIUtil.Text("Hints", canvas.transform, font, 22, new Color(0.7f, 0.7f, 0.66f), TextAnchor.MiddleCenter);
-        RectTransform hr = hints.rectTransform;
+        hints = HintLine.Create("Hints", canvas.transform, font, 22, new Color(0.7f, 0.7f, 0.66f), TextAnchor.MiddleCenter);
+        RectTransform hr = hints.Rect;
         hr.anchorMin = new Vector2(0f, 0f);
         hr.anchorMax = new Vector2(1f, 0f);
         hr.pivot = new Vector2(0.5f, 0f);
@@ -101,17 +102,21 @@ public class ExamineView : MonoBehaviour
     {
         busy = true;
         GameMenu.Push(true);
-
+        try
+        {
         // blur whatever is on screen right now
         RenderTexture blur = null;
         yield return ScreenBlur.Capture(1.5f, rt => blur = rt);
         backdrop.texture = blur;
 
-        bool flashlight = item.kind == InventoryItem.Kind.Flashlight;
+        string key = ItemActions.EquipKey(item.kind);   // F for the flashlight, 1 for the pistol...
         found.text = justFound ? "You picked up" : "";
         title.text = item.displayName.ToUpperInvariant();
-        description.text = item.description + (flashlight ? "\n\nPress F to take it out. Press F again to put it away." : "");
-        hints.text = "Drag / WASD  Turn        Scroll  Zoom        E  Done" + (flashlight ? "        F  Equip" : "");
+        description.text = item.description + (key != null ? "\n\nPress " + InputHints.Plain(key) + " to take it out. Press " + InputHints.Plain(key) + " again to put it away." : "");
+        hints.Content = (InputHints.UsingGamepad
+                        ? "{RStick}  Turn        {L2}{R2}  Zoom        {Cross}  Done"
+                        : "Drag / WASD  Turn        Scroll  Zoom        E  Done")
+                   + (key != null ? "        " + key + "  Equip" : "");
 
         ExamineStage stage = ExamineStage.Instance;
         stage.Show(item.model, item.viewRotation, true);
@@ -150,11 +155,16 @@ public class ExamineView : MonoBehaviour
                 float scroll = mouse.scroll.ReadValue().y;
                 if (Mathf.Abs(scroll) > 0.01f) stage.Zoom(Mathf.Sign(scroll) * 0.1f);
             }
+            if (pad != null)
+            {
+                float zoom = pad.rightTrigger.ReadValue() - pad.leftTrigger.ReadValue();   // R2 in, L2 out
+                if (Mathf.Abs(zoom) > 0.1f) stage.Zoom(zoom * 1.2f * dt);
+            }
 
             // a short pause first so the E that picked it up doesn't close it straight away
             if (t > 0.35f)
             {
-                if (flashlight && ((kb != null && kb.fKey.wasPressedThisFrame) || (pad != null && pad.dpad.up.wasPressedThisFrame)))
+                if (key != null && ItemActions.EquipKeyPressed(item.kind))
                 {
                     equip = true;
                     break;
@@ -185,5 +195,19 @@ public class ExamineView : MonoBehaviour
         // let this frame's key press finish before anything else reads it
         yield return null;
         onClosed?.Invoke(equip);
+        }
+        finally
+        {
+            // if something went wrong part way, never leave the game paused or this screen stuck
+            if (busy)
+            {
+                if (canvas) canvas.gameObject.SetActive(false);
+                open = false;
+                if (group) group.alpha = 0f;
+                if (ExamineStage.Instance) ExamineStage.Instance.Hide();
+                GameMenu.Pop();
+                busy = false;
+            }
+        }
     }
 }

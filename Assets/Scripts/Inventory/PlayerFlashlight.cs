@@ -5,7 +5,7 @@ using UnityEngine.InputSystem;
 // (or add it yourself to change the settings below).
 // F: takes it out (switched on) or puts it away.
 // It sits in the lower left of the screen, swaying a little behind your view, and lights up where you look.
-[DefaultExecutionOrder(150)] // after PlayerLook, so it follows the final camera
+[DefaultExecutionOrder(160)] // after PlayerLook and the guns, so it follows the final camera and the shotgun
 public class PlayerFlashlight : MonoBehaviour
 {
     public static PlayerFlashlight Current { get; private set; }
@@ -26,6 +26,21 @@ public class PlayerFlashlight : MonoBehaviour
     public float followSpeed = 14f;
     [Tooltip("Seconds to take it out or put it away.")]
     public float raiseTime = 0.35f;
+    [Tooltip("Drop the flashlight out of the way while a gun is being reloaded (that needs the left hand).")]
+    public bool lowerWhenReloading = true;
+    [Tooltip("How far it drops (right, up, forward in metres) and tips down (degrees) when lowered.")]
+    public Vector3 loweredOffset = new Vector3(0.02f, -0.2f, -0.06f);
+    public float loweredTilt = 40f;
+
+    [Header("With the Shotgun")]
+    [Tooltip("Hold the flashlight against the shotgun's pump, so it slides back and forth with each pump.")]
+    public bool holdOnShotgunPump = true;
+    [Tooltip("Where the flashlight sits relative to the pump (right, up, forward along the gun, metres).")]
+    public Vector3 pumpGripOffset = new Vector3(-0.03f, -0.03f, 0.2f);
+    [Tooltip("Extra turn of the flashlight on the pump (degrees).")]
+    public Vector3 pumpGripRotation = Vector3.zero;
+    [Tooltip("Size of the flashlight while it's on the pump, compared to in the hand.")]
+    [Range(0.3f, 1.5f)] public float pumpGripScale = 0.85f;
 
     [Header("Light")]
     public Color lightColor = new Color(1f, 0.93f, 0.8f);
@@ -63,6 +78,13 @@ public class PlayerFlashlight : MonoBehaviour
     private Quaternion lagged;
     private float raise;          // 0 = put away (below the screen), 1 = in hand
     private float flicker;
+    private float lowered;        // 0 = held up, 1 = dropped out of the way while reloading
+    private float onPump;         // 0 = in the hand, 1 = held along the shotgun's pump
+    private Shotgun shotgun;
+    private PlayerLook look;
+    private PlayerMotor motor;
+    private Vector2 beamSwing;     // how far the beam swings while sprinting
+    private Pistol pistol;
     private AudioSource audioSource;
     private PlayerHealth health;
     private GameObject builtFrom;
@@ -85,10 +107,13 @@ public class PlayerFlashlight : MonoBehaviour
     void Awake()
     {
         Current = this;
-        PlayerLook look = GetComponent<PlayerLook>();
+        look = GetComponent<PlayerLook>();
+        motor = GetComponent<PlayerMotor>();
         cam = look && look.cam ? look.cam : GetComponentInChildren<Camera>();
         if (!cam) cam = Camera.main;
         health = GetComponent<PlayerHealth>();
+        shotgun = GetComponent<Shotgun>();
+        pistol = GetComponent<Pistol>();
         audioSource = gameObject.AddComponent<AudioSource>();
         audioSource.playOnAwake = false;
         audioSource.spatialBlend = 0f;
@@ -213,17 +238,61 @@ public class PlayerFlashlight : MonoBehaviour
             return;
         }
 
+        // reloading needs the left hand: drop the flashlight quickly, bring it back a bit slower
+        bool reloading = (pistol && pistol.isActiveAndEnabled && pistol.IsReloading)
+                      || (shotgun && shotgun.isActiveAndEnabled && shotgun.IsReloading);
+        bool busyHand = lowerWhenReloading && reloading;
+        lowered = Mathf.MoveTowards(lowered, busyHand ? 1f : 0f, dt / (busyHand ? 0.12f : 0.25f));
+        float low = lowered * lowered * (3f - 2f * lowered);
+
         // follows the view with a little lag, so it sways when you turn
         lagged = Quaternion.Slerp(lagged, cam.transform.rotation, 1f - Mathf.Exp(-followSpeed * dt));
         float ease = raise * raise * (3f - 2f * raise);
-        viewRoot.localPosition = holdPosition + new Vector3(-0.04f, -0.28f, -0.05f) * (1f - ease);
+        viewRoot.localPosition = holdPosition + new Vector3(-0.04f, -0.28f, -0.05f) * (1f - ease) + loweredOffset * low;
         viewRoot.localRotation = Quaternion.Inverse(cam.transform.rotation) * lagged
-                               * Quaternion.Euler(holdRotation + new Vector3(35f, 0f, 0f) * (1f - ease));
+                               * Quaternion.Euler(holdRotation + new Vector3(35f, 0f, 0f) * (1f - ease) + new Vector3(loweredTilt, 0f, 0f) * low);
+
+        // sprinting: the hand swings with your steps (opposite to the right hand), and the beam bounces with it
+        float sp = motor ? motor.SprintAmount : 0f;
+        sp = sp * sp * (3f - 2f * sp);
+        beamSwing = Vector2.zero;
+        if (sp > 0.001f)
+        {
+            PlayerMotor.SprintSwing(look ? look.BobPhase : Time.time * 12f, out Vector3 swingPos, out Vector3 swingRot);
+            float sw = motor ? Mathf.Clamp01(motor.currentSpeed / 3f) : 1f;
+            viewRoot.localPosition += (new Vector3(0.01f, -0.03f, -0.03f) + new Vector3(-swingPos.x, swingPos.y, 0f) * 0.8f * sw) * sp;
+            viewRoot.localRotation *= Quaternion.Euler((new Vector3(8f, 0f, 0f) + new Vector3(swingRot.x, -swingRot.y, -swingRot.z) * 0.6f * sw) * sp);
+            beamSwing = new Vector2(-swingRot.y, -swingRot.x) * 0.012f * sw * sp;
+        }
+
+        // with the shotgun out: the left hand holds the flashlight along the pump and racks it with the pump
+        Transform gun = shotgun ? shotgun.GunRoot : null;
+        bool wantPump = holdOnShotgunPump && gun && shotgun.isActiveAndEnabled && !shotgun.IsHolstering && !busyHand;
+        onPump = Mathf.MoveTowards(onPump, wantPump ? 1f : 0f, dt / 0.2f);
+        float pumpBlend = onPump * onPump * (3f - 2f * onPump);
+        if (pumpBlend > 0.001f && gun)
+        {
+            Transform grip = shotgun.PumpGrip ? shotgun.PumpGrip : gun;
+            Vector3 offset = shotgun.PumpGrip ? pumpGripOffset : pumpGripOffset + new Vector3(0f, -0.02f, 0.22f);
+            Vector3 worldPos = grip.position + gun.rotation * offset;
+            Quaternion worldRot = gun.rotation * Quaternion.Euler(pumpGripRotation);
+            Vector3 localPos = cam.transform.InverseTransformPoint(worldPos);
+            Quaternion localRot = Quaternion.Inverse(cam.transform.rotation) * worldRot;
+
+            // taking it out / putting it away: it rises up onto the pump / drops down off it
+            localPos += new Vector3(-0.04f, -0.28f, -0.05f) * (1f - ease);
+            localRot = localRot * Quaternion.Euler(35f * (1f - ease), 0f, 0f);
+            viewRoot.localPosition = Vector3.Lerp(viewRoot.localPosition, localPos, pumpBlend);
+            viewRoot.localRotation = Quaternion.Slerp(viewRoot.localRotation, localRot, pumpBlend);
+        }
+        viewRoot.localScale = Vector3.one * Mathf.Lerp(1f, pumpGripScale, pumpBlend);
 
         if (beam)
         {
             ApplyLightSettings();
             Vector3 target = cam.transform.position + lagged * Vector3.forward * aimDistance;
+            target += Vector3.down * aimDistance * 0.6f * low;   // lowered: the beam drops toward the floor
+            target += (cam.transform.right * beamSwing.x + cam.transform.up * beamSwing.y + Vector3.down * 0.1f * sp) * aimDistance * (1f - onPump);
             beam.transform.rotation = Quaternion.LookRotation(target - beam.transform.position, cam.transform.up);
 
             float k = intensity;

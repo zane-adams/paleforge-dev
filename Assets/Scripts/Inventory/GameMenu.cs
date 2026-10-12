@@ -20,6 +20,27 @@ public static class GameMenu
     private static readonly List<Behaviour> frozen = new List<Behaviour>();
     private static InputManager input;
 
+    // Fresh start every time Play is pressed (also when Unity's "reload domain" is switched off,
+    // where leftovers from the last run would otherwise keep the game thinking a menu is open).
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetOnPlay()
+    {
+        depth = 0;
+        savedTimeScale = 1f;
+        frozen.Clear();
+        input = null;
+        AudioListener.pause = false;
+        Time.timeScale = 1f;
+    }
+
+    // Unsticks everything (used if a menu closed without tidying up).
+    public static void ForceReset()
+    {
+        if (depth <= 0) return;
+        depth = 1;
+        Pop();
+    }
+
     // Pauses the game (time, sounds) and stops the player moving, looking, shooting and switching weapons.
     public static void Push(bool showCursor)
     {
@@ -213,8 +234,31 @@ public static class ModelUtil
 
 public static class UIUtil
 {
+    private static PS1HUD hud;
+    private static bool hudSearched;
+    private static Font gameFont;
+
+    static PS1HUD Hud()
+    {
+        if (!hud && !hudSearched)
+        {
+            hudSearched = true;
+            hud = UnityEngine.Object.FindFirstObjectByType<PS1HUD>();
+        }
+        return hud;
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetOnPlay() { hud = null; hudSearched = false; gameFont = null; }
+
+    // The game's font straight away (so menus never flash the default font first):
+    // the PS1 HUD's pixel font if it has one, otherwise Resources/residentevildirectorscut.
     public static Font DefaultFont()
     {
+        PS1HUD h = Hud();
+        if (h && h.pixelFont) return h.pixelFont;
+        if (!gameFont) gameFont = Resources.Load<Font>("residentevildirectorscut");
+        if (gameFont) return gameFont;
         Font f = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         if (!f) f = Resources.GetBuiltinResource<Font>("Arial.ttf");
         return f;
@@ -227,6 +271,18 @@ public static class UIUtil
         Canvas canvas = go.GetComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         canvas.sortingOrder = order;
+        // set up the PS1 look right away (instead of waiting for the PS1 HUD's next scan)
+        PS1HUD h = Hud();
+        if (h && h.pixelateUI)
+        {
+            Camera cam = h.targetCamera ? h.targetCamera : Camera.main;
+            if (cam)
+            {
+                canvas.renderMode = RenderMode.ScreenSpaceCamera;
+                canvas.worldCamera = cam;
+                canvas.planeDistance = cam.nearClipPlane + 0.01f;
+            }
+        }
         CanvasScaler scaler = go.GetComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920f, 1080f);
@@ -235,6 +291,14 @@ public static class UIUtil
         g.interactable = false;
         g.blocksRaycasts = false;
         return canvas;
+    }
+
+    // Bold, unless the PS1 HUD's pixel font wants plain text.
+    public static void Bold(Text t)
+    {
+        PS1HUD h = Hud();
+        if (h && h.pixelFont && h.plainTextStyle && t.font == h.pixelFont) return;
+        t.fontStyle = FontStyle.Bold;
     }
 
     public static RectTransform Rect(string name, Transform parent)
@@ -267,6 +331,10 @@ public static class UIUtil
         Text t = r.gameObject.AddComponent<Text>();
         t.font = font;
         t.fontSize = size;
+        // match what the PS1 HUD does to its font (size scale, no bold/italic), so nothing jumps when it scans
+        PS1HUD h = Hud();
+        bool hudFont = h && h.pixelFont && font == h.pixelFont;
+        if (hudFont) t.fontSize = Mathf.Max(1, Mathf.RoundToInt(size * h.fontSizeScale));
         t.color = color;
         t.alignment = anchor;
         t.raycastTarget = false;

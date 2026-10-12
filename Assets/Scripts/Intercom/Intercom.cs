@@ -194,8 +194,8 @@ public class Intercom : Interactable
 
         confirmAction = Bind("Confirm", "<Keyboard>/e", "<Keyboard>/space", "<Keyboard>/enter", "<Keyboard>/numpadEnter",
                              "<Mouse>/leftButton", "<Gamepad>/buttonSouth");
-        upAction = Bind("Up", "<Keyboard>/w", "<Keyboard>/upArrow", "<Gamepad>/dpad/up", "<Gamepad>/leftStick/up");
-        downAction = Bind("Down", "<Keyboard>/s", "<Keyboard>/downArrow", "<Gamepad>/dpad/down", "<Gamepad>/leftStick/down");
+        upAction = Bind("Up", "<Keyboard>/w", "<Keyboard>/upArrow", "<Gamepad>/dpad/up", "<Gamepad>/leftStick/up", "<Gamepad>/rightStick/up");
+        downAction = Bind("Down", "<Keyboard>/s", "<Keyboard>/downArrow", "<Gamepad>/dpad/down", "<Gamepad>/leftStick/down", "<Gamepad>/rightStick/down");
         cancelAction = Bind("Cancel", "<Keyboard>/escape", "<Keyboard>/backspace", "<Gamepad>/buttonEast");
     }
 

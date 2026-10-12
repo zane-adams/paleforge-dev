@@ -785,7 +785,7 @@ public class CreatureAI : MonoBehaviour
         float bestDist = doorReach;
         foreach (Door d in Door.All)
         {
-            if (!d || d.IsOpen) continue;
+            if (!d || d.IsOpen || d.Locked) continue;   // locked doors can't be blasted
 
             Vector3 to = d.Center - transform.position;
             to.y = 0f;
@@ -1368,4 +1368,4 @@ public class CreatureAI : MonoBehaviour
             Gizmos.DrawSphere(lastKnownPos, 0.25f);
         }
     }
-}
+}

@@ -15,6 +15,8 @@ public class InteractArrow : MonoBehaviour
     public float bobSpeed = 3f;
     public float fadeSpeed = 6f;
 
+    [Tooltip("Optional. Put the arrow exactly here instead of above the object (the offset is ignored).")]
+    public Transform anchor;
     [HideInInspector] public bool visible;
     [Tooltip("The camera it faces. Empty = the player's camera (or Main Camera).")]
     public Camera viewCamera;
@@ -50,7 +52,8 @@ public class InteractArrow : MonoBehaviour
         if (!sr.enabled) return;
 
         Camera cam = viewCamera ? viewCamera : FindViewCamera();
-        Vector3 pos = transform.TransformPoint(anchorLocal) + offset + Vector3.up * (Mathf.Sin(Time.time * bobSpeed) * bobAmount);
+        Vector3 pos = (anchor ? anchor.position : transform.TransformPoint(anchorLocal) + offset)
+                      + Vector3.up * (Mathf.Sin(Time.time * bobSpeed) * bobAmount);
         arrow.position = pos;
         // billboard: always flat-on to the camera, upright on screen
         if (cam) arrow.rotation = cam.transform.rotation;

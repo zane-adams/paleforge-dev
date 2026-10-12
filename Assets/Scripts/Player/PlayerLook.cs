@@ -35,6 +35,16 @@ public class PlayerLook : MonoBehaviour
     public float maxBobScale = 1.4f;          // cap when sprinting above fullBobAtSpeed
     public float bobSettleSpeed = 10f;        // how fast bob strength fades in/out
 
+    [Header("Sprint Bob")]
+    [Tooltip("Bob size while sprinting, relative to walking.")]
+    public float sprintBobMultiplier = 2f;
+    [Tooltip("Step rate while sprinting, relative to walking.")]
+    public float sprintBobFrequency = 1.35f;
+    [Tooltip("Extra side-to-side head roll while sprinting.")]
+    public float sprintRollMultiplier = 1.8f;
+    [Tooltip("The view tips forward a little while sprinting (degrees).")]
+    public float sprintLean = 1.5f;
+
     [Header("Crouch")]
     [Tooltip("Bob size while crouched, relative to walking.")]
     public float crouchBobMultiplier = 1.6f;
@@ -122,6 +132,9 @@ public class PlayerLook : MonoBehaviour
     private float yaw, pitch, targetYaw, targetPitch;
 
     private float bobTimer, bobBlend;
+
+    /// <summary>The footstep cycle (one step every PI). Weapons use it to swing in time with the camera.</summary>
+    public float BobPhase => bobTimer;
     private float strafeTilt;
 
     private float groundedTimer;
@@ -231,6 +244,7 @@ public class PlayerLook : MonoBehaviour
         // ---- View bob ----
         float speed = motor != null ? motor.currentSpeed : 0f;
         float crouch = motor != null ? motor.CrouchAmount : 0f;
+        float sprint = motor != null ? motor.SprintAmount : 0f;
         bool moving = bobEnabled && !bobSuppressed && grounded && speed > 0.1f;
 
         // unsteadiness eases in when entering Danger
@@ -251,6 +265,7 @@ public class PlayerLook : MonoBehaviour
             // faster steps when moving faster, accumulated so frequency changes never pop
             bobTimer += dt * bobSpeed * (0.7f + 0.3f * speedScale)
                         * Mathf.Lerp(1f, crouchBobFrequency, crouch)
+                        * Mathf.Lerp(1f, sprintBobFrequency, sprint)
                         * Mathf.Lerp(1f, dangerBobFrequency, unsteady);
         }
         else if (bobBlend < 0.001f)
@@ -264,11 +279,12 @@ public class PlayerLook : MonoBehaviour
 
         float bobStrength = bobBlend * bobScale
                           * Mathf.Lerp(1f, crouchBobMultiplier, crouch)
+                          * Mathf.Lerp(1f, sprintBobMultiplier, sprint)
                           * Mathf.Lerp(1f, dangerBobMultiplier, unsteady);
 
         Vector3 bobPos = new Vector3(c * bobHorizontalAmount, s * bobVerticalAmount, 0f) * bobStrength;
-        float bobRoll = -c * bobRollAmount * bobStrength;
-        float bobPitch = -s * bobPitchAmount * bobStrength;
+        float bobRoll = -c * bobRollAmount * bobStrength * Mathf.Lerp(1f, sprintRollMultiplier, sprint);
+        float bobPitch = -s * bobPitchAmount * bobStrength + sprintLean * sprint * sprint;
 
         // slow drifting sway in Danger, stronger while walking, faint when standing
         wobblePhase += dt * dangerWobbleSpeed;
@@ -421,4 +437,4 @@ public class PlayerLook : MonoBehaviour
         groundedTimer = rawGrounded ? 0.1f : groundedTimer - dt;
         return groundedTimer > 0f;
     }
-}
+}

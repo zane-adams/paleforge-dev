@@ -1,0 +1,108 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1001 &1025848821500179899
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: -8679921383154817045, guid: 44305d7c564479b4e99fb2e0e5d41497, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 3.8413227
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 44305d7c564479b4e99fb2e0e5d41497, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 3.8413227
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 44305d7c564479b4e99fb2e0e5d41497, type: 3}
+      propertyPath: m_LocalScale.z
+      value: 3.8413227
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 44305d7c564479b4e99fb2e0e5d41497, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: -4.229
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 44305d7c564479b4e99fb2e0e5d41497, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0.15061
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 44305d7c564479b4e99fb2e0e5d41497, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 3.623
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 44305d7c564479b4e99fb2e0e5d41497, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 0.57623297
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 44305d7c564479b4e99fb2e0e5d41497, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: -0.57623297
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 44305d7c564479b4e99fb2e0e5d41497, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0.4098239
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 44305d7c564479b4e99fb2e0e5d41497, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0.4098239
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 44305d7c564479b4e99fb2e0e5d41497, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: -90
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 44305d7c564479b4e99fb2e0e5d41497, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 44305d7c564479b4e99fb2e0e5d41497, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 70.842
+      objectReference: {fileID: 0}
+    - target: {fileID: 919132149155446097, guid: 44305d7c564479b4e99fb2e0e5d41497, type: 3}
+      propertyPath: m_Name
+      value: Shotgun
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 44305d7c564479b4e99fb2e0e5d41497, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 62244633141452323}
+  m_SourcePrefab: {fileID: 100100000, guid: 44305d7c564479b4e99fb2e0e5d41497, type: 3}
+--- !u!1 &215580972174297322 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: 44305d7c564479b4e99fb2e0e5d41497, type: 3}
+  m_PrefabInstance: {fileID: 1025848821500179899}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &62244633141452323
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 215580972174297322}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5316ad0584cbfa74a9b4cde79c97854b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ItemPickup
+  promptMessage: 
+  itemName: Remlington Pump 87
+  description: A pump-action shotgun from the security armory. Heavy, loud and very
+    close range.
+  kind: 3
+  viewRotation: {x: 15, y: -35, z: 0}
+  ammoAmount: 15
+  knifeDurability: 100
+  showExamineScreen: 1
+  useDistance: 1.8
+  directLookMargin: 2
+  useAngle: 80
+  pickupSound: {fileID: 0}
+  examineCloseSound: {fileID: 0}
+  volume: 0.8
+  hintTime: 5
+  lastKind: 3

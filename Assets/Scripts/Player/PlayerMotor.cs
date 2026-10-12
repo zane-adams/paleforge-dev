@@ -9,6 +9,20 @@ public class PlayerMotor : MonoBehaviour
     public float gravity = -9.8f;
     public float jumpHeight = 3f;
 
+    [Header("Speeding Up and Slowing Down")]
+    [Tooltip("How quickly you get up to walking speed (m/s per second). Higher = snappier.")]
+    public float acceleration = 12f;
+    [Tooltip("How quickly you stop when you let go (m/s per second).")]
+    public float deceleration = 14f;
+
+    [Header("Sprint")]
+    [Tooltip("Sprint speed compared to walking (1.75 = 75% faster).")]
+    public float sprintMultiplier = 1.75f;
+    [Tooltip("How quickly you build up from walking to full sprint (m/s per second). Lower = a heavier start.")]
+    public float sprintAcceleration = 5f;
+    [Tooltip("You can only sprint while pushing mostly forward (0 = any direction, 1 = only straight ahead).")]
+    [Range(0f, 1f)] public float sprintForwardOnly = 0.5f;
+
     [Header("Crouch")]
     [Tooltip("CharacterController height while crouched.")]
     public float crouchHeight = 1f;
@@ -35,6 +49,15 @@ public class PlayerMotor : MonoBehaviour
     /// <summary>Where the player is trying to move this frame (world space, m/s), even if blocked.</summary>
     public Vector3 DesiredVelocity { get; private set; }
 
+    /// <summary>True while actually sprinting (holding sprint, moving forward, standing, on the ground).</summary>
+    public bool IsSprinting { get; private set; }
+    /// <summary>0 = not sprinting, 1 = full sprint (eases in and out, for camera and weapon poses).</summary>
+    public float SprintAmount { get; private set; }
+    /// <summary>Set by the InputManager: shift held, or sprint toggled on with L3.</summary>
+    [HideInInspector] public bool sprintInput;
+    /// <summary>Set by the InputManager: true when sprint is a toggle (controller) that should switch off when you stop.</summary>
+    [HideInInspector] public bool sprintToggled;
+
     /// <summary>0 = standing, 1 = fully crouched (eased).</summary>
     public float CrouchAmount { get; private set; }
     public bool IsCrouching => crouchRaw > 0.5f;
@@ -50,6 +73,33 @@ public class PlayerMotor : MonoBehaviour
     private float standHeight;
     private Vector3 standCenter;
     private readonly RaycastHit[] ceilingHits = new RaycastHit[8];
+    private Vector3 moveVelocity;      // smoothed sideways velocity (world, m/s)
+    private float lastMoveTime;
+    private float sprintBlockedUntil;
+    private bool sprintWasPressed;
+
+    // Weapons call this every frame while aiming or guarding, so you stop sprinting to use them.
+    public void BlockSprint(float seconds = 0.1f)
+    {
+        sprintBlockedUntil = Mathf.Max(sprintBlockedUntil, Time.time + seconds);
+        sprintToggled = false;
+    }
+
+    // How a weapon swings while sprinting, in time with the footsteps (phase = PlayerLook.BobPhase).
+    // pos is in metres, rot is degrees (pitch, yaw, roll).
+    public static void SprintSwing(float phase, out Vector3 pos, out Vector3 rot)
+    {
+        float sway = Mathf.Cos(phase * 0.5f);   // left, right, left... once per pair of steps
+        float step = Mathf.Sin(phase);          // up and down on every step
+        pos = new Vector3(sway * 0.035f, step * 0.018f, 0f);
+        rot = new Vector3(step * 5f, sway * 8f, sway * 10f);
+    }
+
+    public void StopSprint()
+    {
+        sprintToggled = false;
+        sprintInput = false;
+    }
 
     void Start()
     {
@@ -84,18 +134,47 @@ public class PlayerMotor : MonoBehaviour
     // receive inputs for our InputManager.cs and apply them to our character controller
     public void ProcessMove(Vector2 input)
     {
-        Vector3 moveDirection = Vector3.zero;
-        moveDirection.x = input.x;
-        moveDirection.z = input.y;
+        float dt = Time.deltaTime;
+        if (Time.time - lastMoveTime > 0.2f) moveVelocity = Vector3.zero; // input was switched off for a while (knockdown...)
+        lastMoveTime = Time.time;
 
-        float moveSpeed = speed * SpeedMultiplier * externalSpeedMultiplier * hitSlowMultiplier;
+        if (input.sqrMagnitude > 1f) input.Normalize();
+        Vector3 moveDirection = new Vector3(input.x, 0f, input.y);
 
-        // intended horizontal speed, independent of frame timing
-        currentSpeed = Mathf.Clamp01(input.magnitude) * moveSpeed;
-        DesiredVelocity = transform.TransformDirection(moveDirection) * moveSpeed;
+        // ---- sprint ----
+        float mag = input.magnitude;
+        bool forward = mag > 0.3f && input.y >= sprintForwardOnly * mag;
+        if (sprintToggled && mag < 0.2f) sprintToggled = false;          // L3 sprint ends when you stop
+        bool wantSprint = sprintInput && Time.time >= sprintBlockedUntil;
+        if (wantSprint && !sprintWasPressed && wantsCrouch && CanStand()) wantsCrouch = false;  // pressing sprint stands you up
+        sprintWasPressed = wantSprint;
+        IsSprinting = wantSprint && forward && !IsCrouching && CrouchAmount < 0.3f && isGrounded
+                      && ActualSpeed > 0.5f; // not while stuck against a wall
+        SprintAmount = Mathf.MoveTowards(SprintAmount, IsSprinting ? 1f : 0f, dt / (IsSprinting ? 0.35f : 0.25f));
 
-        Vector3 move = transform.TransformDirection(moveDirection) * moveSpeed * Time.deltaTime;
-        if (HeadOnIntoWall(move)) move = Vector3.zero; // stop dead rather than grinding along it
+        float moveSpeed = speed * SpeedMultiplier * externalSpeedMultiplier * hitSlowMultiplier
+                        * (IsSprinting ? sprintMultiplier : 1f);
+
+        // ---- speed up and slow down smoothly ----
+        Vector3 target = transform.TransformDirection(moveDirection) * moveSpeed;
+        float walkTop = speed * SpeedMultiplier * externalSpeedMultiplier * hitSlowMultiplier;
+        bool speedingUp = target.sqrMagnitude > 0.0001f && target.magnitude >= moveVelocity.magnitude - 0.01f
+                          && Vector3.Dot(target, moveVelocity) >= 0f;
+        float rate = !speedingUp ? deceleration
+                   : moveVelocity.magnitude >= walkTop - 0.05f ? sprintAcceleration   // past walking pace: building into a sprint
+                   : acceleration;
+        if (!isGrounded) rate *= 0.5f; // less grip in the air
+        moveVelocity = Vector3.MoveTowards(moveVelocity, target, rate * dt);
+
+        DesiredVelocity = moveVelocity;
+        currentSpeed = moveVelocity.magnitude;
+
+        Vector3 move = moveVelocity * dt;
+        if (HeadOnIntoWall(move))
+        {
+            move = Vector3.zero; // stop dead rather than grinding along it
+            moveVelocity = Vector3.zero;
+        }
 
         Vector3 before = transform.position;
         controller.Move(move);
@@ -200,4 +279,4 @@ public class PlayerMotor : MonoBehaviour
         Gizmos.color = IsBlockedAbove ? Color.red : Color.green;
         Gizmos.DrawWireSphere(top + Vector3.up * Mathf.Max(distance, 0f), cc.radius * 0.95f);
     }
-}
+}

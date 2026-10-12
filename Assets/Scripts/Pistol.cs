@@ -48,6 +48,10 @@ public class Pistol : MonoBehaviour
     public Vector3 adsRotation = Vector3.zero;
 
     [Header("Ammo")]
+    [Tooltip("Spare ammo comes from ammo boxes in the inventory. Off: uses Starting Reserve / Max Reserve below.")]
+    public bool ammoFromInventory = true;
+    [Tooltip("The gun is empty when you first get it (load it from your ammo boxes with R).")]
+    public bool startUnloaded = true;
     public int magazineSize = 12;
     [Tooltip("Reloading before the mag is empty keeps a round in the chamber (12+1).")]
     public bool plusOneInChamber = true;
@@ -130,12 +134,25 @@ public class Pistol : MonoBehaviour
     public AudioClip magInSound;
     public AudioClip slideSound;
     public AudioClip drawSound;
+    [Tooltip("Play the built-in draw sound when no Draw Sound is set. Off = silent when taken out.")]
+    public bool builtInDrawSound = false;
+    [Tooltip("Optional sound when it's put away.")]
+    public AudioClip holsterSound;
+    [Tooltip("Seconds to lower it out of view when it's put away.")]
+    public float holsterTime = 0.3f;
     [Range(0f, 1f)] public float volume = 0.8f;
+
+    [Header("Sprint")]
+    [Tooltip("While sprinting the pistol is held up by your chest, muzzle pointing up. Offset (metres) and turn (degrees).")]
+    public Vector3 sprintPosition = new Vector3(-0.06f, 0.0f, -0.1f);
+    public Vector3 sprintRotation = new Vector3(-65f, -10f, 20f);
+    [Tooltip("How much it swings with your steps while sprinting.")]
+    public float sprintSwing = 1f;
 
     [Header("Input")]
     public InputAction fireAction = Bind("Fire", "<Mouse>/leftButton", "<Gamepad>/rightTrigger");
     public InputAction aimAction = Bind("Aim", "<Mouse>/rightButton", "<Gamepad>/leftTrigger");
-    public InputAction reloadAction = Bind("Reload", "<Keyboard>/r", "<Gamepad>/buttonWest");
+    public InputAction reloadAction = Bind("Reload", "<Keyboard>/r", "<Gamepad>/rightShoulder");
     public InputAction showAmmoAction = Bind("ShowAmmo", "<Keyboard>/tab");
 
     // ---------------- Public state ----------------
@@ -166,12 +183,13 @@ public class Pistol : MonoBehaviour
     private AudioSource shotSource, mechSource;
     private float baseFov, baseNearClip;
 
-    private int magAmmo, reserve;
+    private int magAmmo;
     private bool chambered;
     private float nextFireTime;
 
     private bool aimToggled;
     private float adsT;
+    private float sprintT;          // 0 = ready, 1 = in the sprint pose
     private float lowerT = 1f;      // 1 = lowered out of view (drawn on start)
     private float slidePos;         // metres back from rest
     private float slideHold;        // time left fully back after a shot
@@ -217,10 +235,15 @@ public class Pistol : MonoBehaviour
 
     void OnEnable()
     {
+        // Square is interact, so reload moved to R1 (also fixes weapons already placed in a scene)
+        InputManager.SwapBinding(reloadAction, "<Gamepad>/buttonWest", "<Gamepad>/rightShoulder");
         fireAction.Enable();
         aimAction.Enable();
         reloadAction.Enable();
         showAmmoAction.Enable();
+
+        holstering = false;
+        holsterDone = null;
 
         // switched back to: draw it up from below
         if (root)
@@ -229,12 +252,21 @@ public class Pistol : MonoBehaviour
             lowerT = 1f;
             adsT = 0f;
             haveLastAngles = false;
-            Play(mechSource, drawSound ? drawSound : GunAudio.Draw, 0.6f);
+            PlayDraw(0.6f);
         }
     }
 
     void OnDisable()
     {
+        // switched off before the put-away finished (e.g. a cutscene): finish it now
+        if (holstering)
+        {
+            holstering = false;
+            System.Action d = holsterDone;
+            holsterDone = null;
+            d?.Invoke();
+        }
+
         fireAction.Disable();
         aimAction.Disable();
         reloadAction.Disable();
@@ -287,7 +319,7 @@ public class Pistol : MonoBehaviour
 
         GunAudio.Warmup(); // generate sounds now, not mid-fight
         ResetAmmo();
-        Play(mechSource, drawSound ? drawSound : GunAudio.Draw, 0.6f);
+        PlayDraw(0.6f);
     }
 
     void OnDestroy()
@@ -300,11 +332,35 @@ public class Pistol : MonoBehaviour
 
     void ResetAmmo()
     {
-        chambered = magazineSize > 0;
-        magAmmo = Mathf.Max(0, magazineSize - 1); // full gun: mag + chambered round = magazineSize
-        reserve = Mathf.Clamp(startingReserve, 0, maxReserve);
+        if (startUnloaded)
+        {
+            chambered = false;
+            magAmmo = 0;
+        }
+        else
+        {
+            chambered = magazineSize > 0;
+            magAmmo = Mathf.Max(0, magazineSize - 1); // full gun: mag + chambered round = magazineSize
+        }
+        if (!UseInventoryAmmo) localReserve = Mathf.Clamp(startingReserve, 0, maxReserve);
         AmmoChanged?.Invoke();
     }
+
+    // ---------------- spare ammo ----------------
+    // With 'Ammo From Inventory' on, spare ammo is the ammo boxes in the inventory (they stack in one slot).
+    private int localReserve;
+    private InventoryItem.Kind AmmoKind => InventoryItem.Kind.PistolAmmo;
+    private bool UseInventoryAmmo => ammoFromInventory && Inventory.Instance;
+    private int reserve
+    {
+        get => UseInventoryAmmo ? Inventory.Instance.AmmoCount(AmmoKind) : localReserve;
+        set
+        {
+            if (UseInventoryAmmo) Inventory.Instance.SetAmmoCount(AmmoKind, Mathf.Max(0, value));
+            else localReserve = Mathf.Max(0, value);
+        }
+    }
+
 
     void OnRevived()
     {
@@ -316,7 +372,7 @@ public class Pistol : MonoBehaviour
         slidePos = 0f;
         kickPos = kickPosVel = kickRot = kickRotVel = Vector3.zero;
         haveLastAngles = false;
-        if (isActiveAndEnabled) Play(mechSource, drawSound ? drawSound : GunAudio.Draw, 0.6f);
+        if (isActiveAndEnabled) PlayDraw(0.6f);
     }
 
     void ClearDebris()
@@ -332,7 +388,7 @@ public class Pistol : MonoBehaviour
     // Public: ammo pickups call this. Returns how many rounds were actually taken.
     public int AddAmmo(int amount)
     {
-        int take = Mathf.Clamp(maxReserve - reserve, 0, amount);
+        int take = UseInventoryAmmo ? Mathf.Max(0, amount) : Mathf.Clamp(maxReserve - reserve, 0, amount);
         reserve += take;
         showAmmoTimer = 2.5f;
         AmmoChanged?.Invoke();
@@ -348,16 +404,34 @@ public class Pistol : MonoBehaviour
         if (!root) return;
         float dt = Time.deltaTime;
 
-        bool disabled = (knockdown && knockdown.IsKnockedDown) || (health && health.IsDead);
+        bool disabled = (knockdown && knockdown.IsKnockedDown) || (health && health.IsDead) || holstering;
         if (disabled && reloading) CancelReload();
 
+        // sprinting: the gun goes into the running pose and can't be used
+        bool sprinting = motor && motor.IsSprinting;
+        if (sprinting && reloading) CancelReload();
+        sprintT = Mathf.MoveTowards(sprintT, sprinting ? 1f : 0f, dt / (sprinting ? 0.2f : 0.22f));
+        if (motor && !GameMenu.Open && sprinting && fireAction.WasPressedThisFrame()) motor.BlockSprint(0.4f); // shooting stops the sprint
+
         // lower out of view when down, raise (draw) when back up
-        lowerT = Mathf.MoveTowards(lowerT, disabled ? 1f : 0f, dt / (disabled ? 0.25f : 0.45f));
-        bool ready = !disabled && lowerT < 0.05f;
+        lowerT = Mathf.MoveTowards(lowerT, disabled ? 1f : 0f, dt / (disabled ? (holstering ? Mathf.Max(0.05f, holsterTime) : 0.25f) : 0.45f));
+
+        // put away: once it's fully lowered, switch off and tell the WeaponSwitcher
+        if (holstering && lowerT >= 1f)
+        {
+            holstering = false;
+            System.Action d = holsterDone;
+            holsterDone = null;
+            enabled = false;
+            d?.Invoke();
+            return;
+        }
+        bool ready = !disabled && lowerT < 0.05f && !sprinting && sprintT < 0.05f;
 
         // aiming
         if (!holdToAim && !GameMenu.Open && aimAction.WasPressedThisFrame()) aimToggled = !aimToggled;
         bool wantsAim = holdToAim ? aimAction.IsPressed() : aimToggled;
+        if (wantsAim && motor && !disabled && !GameMenu.Open) motor.BlockSprint(); // aiming stops the sprint
         bool canAim = ready && !reloading;
         adsT = Mathf.MoveTowards(adsT, wantsAim && canAim ? 1f : 0f, dt / Mathf.Max(adsTime, 0.01f));
 
@@ -640,13 +714,24 @@ public class Pistol : MonoBehaviour
         Vector3 reloadPos = Vector3.zero, reloadRot = Vector3.zero;
         if (reloading) ReloadPose(out reloadPos, out reloadRot);
 
+        // ---- sprint pose, swinging with the steps ----
+        Vector3 sprintPos = Vector3.zero, sprintRot = Vector3.zero;
+        float sp = Ease(sprintT);
+        if (sp > 0.001f)
+        {
+            PlayerMotor.SprintSwing(look ? look.BobPhase : bobT, out Vector3 swingPos, out Vector3 swingRot);
+            float swing = sprintSwing * (motor ? Mathf.Clamp01(motor.currentSpeed / 3f) : 1f);
+            sprintPos = (sprintPosition + swingPos * swing) * sp;
+            sprintRot = (sprintRotation + swingRot * swing) * sp;
+        }
+
         // ---- hip / aim blend ----
         float a = Ease(adsT);
         Vector3 basePos = Vector3.Lerp(hipPosition, adsPosition, a);
         Quaternion baseRot = Quaternion.Slerp(Quaternion.Euler(hipRotation), Quaternion.Euler(adsRotation), a);
 
-        root.localPosition = basePos + swayPos + bobPos + Vector3.up * breathe + kickPos + wallPos + lowerPos + reloadPos;
-        root.localRotation = baseRot * Quaternion.Euler(swayRot + bobRot + strafeRot + kickRot + wallRot + lowerRot + reloadRot);
+        root.localPosition = basePos + swayPos + bobPos + Vector3.up * breathe + kickPos + wallPos + lowerPos + reloadPos + sprintPos;
+        root.localRotation = baseRot * Quaternion.Euler(swayRot + bobRot + strafeRot + kickRot + wallRot + lowerRot + reloadRot + sprintRot);
 
         UpdateSlide(dt);
         UpdateMagazine();
@@ -1114,6 +1199,32 @@ public class Pistol : MonoBehaviour
     // Helpers
     // ======================================================================
 
+    void PlayDraw(float vol)
+    {
+        if (drawSound) Play(mechSource, drawSound, vol);
+        else if (builtInDrawSound) Play(mechSource, GunAudio.Draw, vol);
+    }
+
+    // ---------------- putting it away ----------------
+
+    private bool holstering;
+    private System.Action holsterDone;
+    public bool IsHolstering => holstering;
+
+    // Lowers it out of view, then switches it off and calls 'done' (used by WeaponSwitcher).
+    public void Holster(System.Action done)
+    {
+        if (!isActiveAndEnabled || !root)
+        {
+            enabled = false;
+            done?.Invoke();
+            return;
+        }
+        holstering = true;
+        holsterDone = done;
+        if (holsterSound && mechSource) Play(mechSource, holsterSound, 0.6f);
+    }
+
     void Play(AudioSource source, AudioClip clip, float vol)
     {
         if (source && clip) source.PlayOneShot(clip, vol * volume);
@@ -1374,4 +1485,4 @@ public class Pistol : MonoBehaviour
         discMesh.RecalculateBounds();
         return discMesh;
     }
-}
+}
