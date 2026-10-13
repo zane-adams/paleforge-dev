@@ -61,7 +61,7 @@ public static class GameMenu
             if (input) input.onFoot.Disable(); // movement and look read zero (doesn't make you stand up from a crouch)
             foreach (MonoBehaviour mb in p.GetComponentsInChildren<MonoBehaviour>())
             {
-                if (!mb.enabled) continue;
+                if (!mb || !mb.enabled) continue;
                 string n = mb.GetType().Name;
                 if (n == "PlayerInteract" || n == "WeaponSwitcher")
                 {

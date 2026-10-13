@@ -48,6 +48,19 @@ public class Door : MonoBehaviour
     public float driftStiffness = 3f;
     public float driftDamping = 3f;
 
+    [Header("Lock")]
+    [Tooltip("Locked: the player and zombies can't push it open. A Keypad pointed at this door locks it " +
+             "automatically and unlocks it when the right code is entered.")]
+    public bool locked = false;
+    [Tooltip("The creature can still smash a locked door open while chasing you (it breaks the lock).")]
+    public bool creatureBreaksLock = true;
+    [Tooltip("Shown at the bottom of the screen when the player walks into it while it's locked. Empty = nothing.")]
+    public string lockedMessage = "It's locked.";
+    [Tooltip("Rattle / thunk when the player walks into it while it's locked.")]
+    public AudioClip lockedSound;
+    [Tooltip("How far it swings when a Keypad opens it and holds it open (degrees).")]
+    public float heldOpenAngle = 95f;
+
     [Header("Sound")]
     public AudioClip openSound;
     public AudioClip blastSound;
@@ -57,7 +70,9 @@ public class Door : MonoBehaviour
     public static readonly List<Door> All = new List<Door>();
 
     /// <summary>Open enough to walk through (or blasted open).</summary>
-    public bool IsOpen => blastedOpen || Mathf.Abs(angle) > 15f;
+    public bool IsOpen => blastedOpen || heldOpen || Mathf.Abs(angle) > 15f;
+    /// <summary>Opened by a Keypad and staying open (no rubber band).</summary>
+    public bool IsHeldOpen => heldOpen;
     /// <summary>Bottom centre of the closed doorway.</summary>
     public Vector3 Center { get; private set; }
     public Vector3 Forward { get; private set; }
@@ -71,8 +86,11 @@ public class Door : MonoBehaviour
     private Vector3 leafDirLocal;      // hinge -> free edge, in hinge space
     private float angle, angularVelocity;
     private bool blastedOpen;
+    private bool heldOpen;
     private bool drifting;
     private float blastTimer;
+    private bool wasTouchingLocked;
+    private float nextLockedFeedback;
 
     private Collider[] colliders;
     private Transform player;
@@ -134,7 +152,7 @@ public class Door : MonoBehaviour
     // First contact: a kick away from the pusher. pushDirection = the way they face/move.
     public void Open(Vector3 pushDirection, float strength = 1f)
     {
-        if (IsOpen) return;
+        if (IsOpen || locked) return;
         Kick(pushDirection, pushSpeed * strength);
         if (openSound) AudioSource.PlayClipAtPoint(openSound, Center, volume);
     }
@@ -142,17 +160,39 @@ public class Door : MonoBehaviour
     // Violent open: slams to the stop and bounces.
     public void Blast(Vector3 pushDirection)
     {
+        if (locked)
+        {
+            if (!creatureBreaksLock) return;
+            locked = false; // smashed through the lock
+        }
         Kick(pushDirection, blastSpeed);
         blastedOpen = !bandAfterBlast;
         blastTimer = 0f;
         if (blastSound) AudioSource.PlayClipAtPoint(blastSound, Center, volume);
     }
 
+    public void Lock() => locked = true;
+    public void Unlock() => locked = false;
+
+    // Unlock, swing wide open away from 'pushDirection', and stay open (used by Keypad).
+    public void OpenAndHold(Vector3 pushDirection)
+    {
+        locked = false;
+        bool wasOpen = IsOpen;
+        heldOpen = true;
+        if (Mathf.Abs(angle) < 2f) Kick(pushDirection, pushSpeed);
+        if (!wasOpen && openSound) AudioSource.PlayClipAtPoint(openSound, Center, volume);
+    }
+
+    // Let a held-open door go: the rubber band swings it shut again.
+    public void ReleaseHold() => heldOpen = false;
+
     // Snap shut (used on respawn).
     public void ResetClosed()
     {
         angle = angularVelocity = 0f;
         blastedOpen = false;
+        heldOpen = false;
         drifting = false;
         if (hinge) hinge.localRotation = hingeBaseRotation;
     }
@@ -181,7 +221,25 @@ public class Door : MonoBehaviour
         bool playerTouching = PlayerTouching(out Vector3 awayFromPlayer, out Vector3 contact);
         bool creatureNear = CreatureNear();
 
-        if (blastedOpen)
+        // locked: walking into it just rattles it, it won't move
+        bool touchingLocked = locked && playerTouching;
+        if (touchingLocked && !wasTouchingLocked && Time.time >= nextLockedFeedback)
+        {
+            nextLockedFeedback = Time.time + 1.5f;
+            if (lockedSound) AudioSource.PlayClipAtPoint(lockedSound, Center, volume);
+            if (!string.IsNullOrEmpty(lockedMessage)) HintToast.Show(lockedMessage, 2f);
+        }
+        wasTouchingLocked = touchingLocked;
+        if (locked) playerTouching = false;
+
+        if (heldOpen && !blastedOpen)
+        {
+            // opened by a keypad: swing out to the held angle and stay there
+            float dir = Mathf.Abs(angle) > 0.5f ? Mathf.Sign(angle) : (angularVelocity != 0f ? Mathf.Sign(angularVelocity) : 1f);
+            float target = dir * Mathf.Min(heldOpenAngle, maxSwing);
+            angularVelocity += ((target - angle) * 20f - angularVelocity * 7f) * dt;
+        }
+        else if (blastedOpen)
         {
             // hangs open at the blast angle for a while...
             float target = Mathf.Sign(angle == 0f ? 1f : angle) * blastOpenAngle;
@@ -236,7 +294,7 @@ public class Door : MonoBehaviour
         }
 
         // the frame stops it when snapping shut: no swinging through to the other side
-        if (!blastedOpen && before != 0f && Mathf.Sign(before) != Mathf.Sign(angle) && !playerTouching)
+        if (!blastedOpen && !heldOpen && before != 0f && Mathf.Sign(before) != Mathf.Sign(angle) && !playerTouching)
         {
             angle = 0f;
             if (Mathf.Abs(angularVelocity) > 60f && closeSound)
