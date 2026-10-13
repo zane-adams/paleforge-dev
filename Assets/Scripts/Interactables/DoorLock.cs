@@ -298,50 +298,17 @@ public class DoorLockView : MonoBehaviour
             || (pad != null && (pad.buttonSouth.wasPressedThisFrame || pad.buttonEast.wasPressedThisFrame));
     }
 
-    // ---- default sounds, made in code (set your own on the Door to replace them) ----
+    // ---- default sounds: real recordings in Audio/Resources/Interact (set your own on the Door to replace them) ----
 
     static AudioClip RattleClip()
     {
-        if (rattleClip) return rattleClip;
-        const int rate = 22050;
-        int n = (int)(rate * 0.6f);
-        var data = new float[n];
-        var rng = new System.Random(7);
-        float[] hits = { 0f, 0.07f, 0.15f, 0.24f, 0.31f, 0.4f };
-        foreach (float h in hits)
-        {
-            int start = (int)(h * rate);
-            float pitch = 1500f + (float)rng.NextDouble() * 900f;
-            for (int i = start; i < Mathf.Min(n, start + rate / 12); i++)
-            {
-                float k = (i - start) / (float)rate;
-                float env = Mathf.Exp(-k * 70f);
-                data[i] += (Mathf.Sin(k * pitch * 6.283f) * 0.6f + ((float)rng.NextDouble() * 2f - 1f) * 0.5f) * env * 0.5f;
-            }
-        }
-        rattleClip = AudioClip.Create("Door Rattle", n, 1, rate, false);
-        rattleClip.SetData(data, 0);
+        if (!rattleClip) rattleClip = Resources.Load<AudioClip>("Interact/door_locked_rattle");
         return rattleClip;
     }
 
     static AudioClip UnlockClip()
     {
-        if (unlockClip) return unlockClip;
-        const int rate = 22050;
-        int n = (int)(rate * 0.45f);
-        var data = new float[n];
-        var rng = new System.Random(3);
-        for (int i = 0; i < n; i++)
-        {
-            float k = i / (float)rate;
-            float turn = Mathf.Sin(k * 900f * 6.283f) * Mathf.Exp(-k * 40f) * 0.3f;                    // key turning
-            float k2 = Mathf.Max(0f, k - 0.18f);
-            float clunk = (Mathf.Sin(k2 * 140f * 6.283f) * 0.8f + ((float)rng.NextDouble() * 2f - 1f) * 0.3f)
-                        * (k >= 0.18f ? Mathf.Exp(-k2 * 30f) : 0f) * 0.7f;                                 // bolt sliding back
-            data[i] = turn + clunk;
-        }
-        unlockClip = AudioClip.Create("Door Unlock", n, 1, rate, false);
-        unlockClip.SetData(data, 0);
+        if (!unlockClip) unlockClip = Resources.Load<AudioClip>("Interact/door_unlock");
         return unlockClip;
     }
 }

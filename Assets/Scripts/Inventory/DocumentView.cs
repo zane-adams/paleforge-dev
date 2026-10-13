@@ -102,8 +102,8 @@ public class DocumentView : MonoBehaviour
         RectTransform textRoot = UIUtil.Rect("Text", canvas.transform);
         UIUtil.Stretch(textRoot);
         textGroup = textRoot.gameObject.AddComponent<CanvasGroup>();
-        Color accent = new Color(0.86f, 0.74f, 0.38f);
-        RectTransform page = UIUtil.Box("Page", textRoot, new Color(0.62f, 0.6f, 0.55f, 0.35f), new Color(0.01f, 0.01f, 0.01f, 0.82f), 1f);
+        Color accent = new Color(0.92f, 0.92f, 0.9f);
+        RectTransform page = UIUtil.Box("Page", textRoot, new Color(1f, 1f, 1f, 0.18f), new Color(0.01f, 0.01f, 0.01f, 0.82f), 1f);
         page.anchorMin = page.anchorMax = page.pivot = new Vector2(0.5f, 0.5f);
         page.anchoredPosition = new Vector2(0f, 20f);
         page.sizeDelta = new Vector2(1080f, 780f);
@@ -111,7 +111,7 @@ public class DocumentView : MonoBehaviour
         title = UIUtil.Text("Title", page, font, 38, accent, TextAnchor.UpperLeft);
         UIUtil.Bold(title);
         UIUtil.Place(title.rectTransform, 60f, 40f, 960f, 50f);
-        Image rule = UIUtil.Image("Rule", page, new Color(accent.r, accent.g, accent.b, 0.6f));
+        Image rule = UIUtil.Image("Rule", page, new Color(1f, 1f, 1f, 0.18f));
         UIUtil.Place(rule.rectTransform, 60f, 96f, 960f, 2f);
         body = UIUtil.Text("Body", page, font, 28, new Color(0.9f, 0.89f, 0.85f), TextAnchor.UpperLeft);
         body.supportRichText = true;

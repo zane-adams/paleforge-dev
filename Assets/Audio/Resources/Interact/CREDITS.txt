@@ -1,0 +1,6 @@
+All sounds here are public domain (CC0 1.0), trimmed and layered from real recordings. No credit is required, but thanks to:
+- Ben Burnes / Abstraction (abstractionmusic.com): "Retail Therapy" pack (metal rattling, metal clank, metal thunk),
+  "Toolbox Rummaging" (metal hinge, flashlight clicks, good thunk), "Fans and Drones" (furnace fan)
+- NazdyNate, "Electromagnetic Sounds" micro pack (EM room noise, for the breaker trip buzz)
+- Kenney, "RPG Audio" (metalClick, metalLatch), https://kenney.nl
+All collected in https://github.com/lavenderdotpet/CC0-Public-Domain-Sounds

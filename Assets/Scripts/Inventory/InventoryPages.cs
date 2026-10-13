@@ -42,7 +42,7 @@ public class MapPage
         root = UIUtil.Rect("Map Page", parent);
         UIUtil.Stretch(root);
 
-        frame = UIUtil.Box("Map", root, line, new Color(0f, 0.01f, 0.03f, 0.45f), 1f);
+        frame = UIUtil.Box("Map", root, line, new Color(0f, 0f, 0f, 0.5f), 1f);
         UIUtil.Place(frame, 120f, 146f, 1180f, 744f);
         frame.gameObject.AddComponent<RectMask2D>();
         content = UIUtil.Rect("Plan", frame);
@@ -59,7 +59,7 @@ public class MapPage
         UIUtil.Stretch(emptyText.rectTransform, 40f);
 
         // side panel: area, floor, where you are, key
-        RectTransform side = UIUtil.Box("Legend", root, line, new Color(0.02f, 0.02f, 0.02f, 0.55f), 1f);
+        RectTransform side = UIUtil.Box("Legend", root, line, new Color(0f, 0f, 0f, 0.5f), 1f);
         UIUtil.Place(side, 1340f, 146f, 460f, 744f);
         areaTitle = UIUtil.Text("Area", side, f, 34, accent, TextAnchor.UpperLeft);
         UIUtil.Bold(areaTitle);
@@ -394,7 +394,7 @@ public class MapPage
         {
             arrow.rectTransform.anchoredPosition = pan + ToMap(new Vector2(p.position.x, p.position.z)) * zoom;
             arrow.rectTransform.localRotation = Quaternion.Euler(0f, 0f, turn - p.eulerAngles.y);
-            arrow.color = new Color(1f, 0.85f, 0.3f, 0.6f + 0.4f * pulse);
+            arrow.color = new Color(1f, 0.85f, 0.3f);
         }
         roomText.text = here && MapSystem.HasMap(here.area) ? "Location:\n" + here.roomName : "";
     }
@@ -441,7 +441,7 @@ public class FilesPage
         root = UIUtil.Rect("Files Page", parent);
         UIUtil.Stretch(root);
 
-        listBox = UIUtil.Box("List", root, line, new Color(0.02f, 0.02f, 0.02f, 0.55f), 1f);
+        listBox = UIUtil.Box("List", root, line, new Color(0f, 0f, 0f, 0.5f), 1f);
         UIUtil.Place(listBox, 120f, 146f, 620f, 744f);
         for (int i = 0; i < Visible; i++)
         {
@@ -456,7 +456,7 @@ public class FilesPage
         emptyText = UIUtil.Text("Empty", listBox, f, 24, dim, TextAnchor.MiddleCenter);
         UIUtil.Stretch(emptyText.rectTransform, 30f);
 
-        RectTransform preview = UIUtil.Box("Preview", root, line, new Color(0.02f, 0.02f, 0.02f, 0.55f), 1f);
+        RectTransform preview = UIUtil.Box("Preview", root, line, new Color(0f, 0f, 0f, 0.5f), 1f);
         UIUtil.Place(preview, 780f, 146f, 1020f, 744f);
         previewTitle = UIUtil.Text("Title", preview, f, 34, accent, TextAnchor.UpperLeft);
         UIUtil.Bold(previewTitle);
@@ -504,8 +504,8 @@ public class FilesPage
             bool sel = n == selected;
             rowText[i].text = notes[n].title;
             rowText[i].color = sel ? accent : dim;
-            rows[i].GetComponent<Image>().color = sel ? new Color(0.25f, 0.2f, 0.08f, 0.45f) : new Color(0f, 0f, 0f, 0f);
-            UIUtil.SetBorderColor(rows[i], sel ? new Color(accent.r, accent.g, accent.b, 0.7f) : new Color(0f, 0f, 0f, 0f));
+            rows[i].GetComponent<Image>().color = sel ? new Color(1f, 1f, 1f, 0.08f) : new Color(0f, 0f, 0f, 0f);
+            UIUtil.SetBorderColor(rows[i], new Color(0f, 0f, 0f, 0f));
         }
         emptyText.text = notes.Count == 0 ? "No files yet." : "";
         NoteData cur = notes.Count > 0 ? notes[selected] : null;

@@ -711,75 +711,31 @@ public class YellowGrowth : MonoBehaviour
     }
 
     // ======================================================================
-    // Default sounds, made in code
+    // Default sounds: real recordings in Audio/Resources/Growth (set your own above to replace them)
     // ======================================================================
 
-    static AudioClip hiss, burst;
-    static readonly Dictionary<float, AudioClip> throbs = new Dictionary<float, AudioClip>();
+    static AudioClip hiss, throb, burst;
+    static AudioClip[] landings;
 
-    static AudioClip HissClip()
-    {
-        if (hiss) return hiss;
-        const int rate = 22050;
-        int n = (int)(rate * 0.8f);
-        var d = new float[n];
-        var rng = new System.Random(5);
-        float prev = 0f;
-        for (int i = 0; i < n; i++)
-        {
-            float k = i / (float)n;
-            float noise = (float)rng.NextDouble() * 2f - 1f;
-            float hp = noise - prev; prev = noise;             // thin, hissy
-            d[i] = hp * 0.25f * Mathf.Sin(k * Mathf.PI) ;
-        }
-        hiss = AudioClip.Create("Inject Hiss", n, 1, rate, false);
-        hiss.SetData(d, 0);
-        return hiss;
-    }
+    static AudioClip HissClip() => hiss ? hiss : (hiss = Resources.Load<AudioClip>("Growth/growth_inject"));
+    static AudioClip ThrobClip(float seconds) => throb ? throb : (throb = Resources.Load<AudioClip>("Growth/growth_throb"));
+    static AudioClip BurstClip() => burst ? burst : (burst = Resources.Load<AudioClip>("Growth/growth_burst"));
 
-    static AudioClip ThrobClip(float seconds)
-    {
-        if (throbs.TryGetValue(seconds, out AudioClip c) && c) return c;
-        const int rate = 22050;
-        int n = (int)(rate * Mathf.Max(0.2f, seconds));
-        var d = new float[n];
-        var rng = new System.Random(9);
-        float phase = 0f, low = 0f;
-        for (int i = 0; i < n; i++)
-        {
-            float k = i / (float)n;
-            phase += Mathf.Lerp(2f, 11f, k * k) / rate;
-            float beat = Mathf.Pow(Mathf.Max(0f, Mathf.Sin(phase * Mathf.PI * 2f)), 4f);
-            float noise = (float)rng.NextDouble() * 2f - 1f;
-            low += (noise - low) * 0.04f;                       // muffled, wet
-            d[i] = (low * 2.5f + Mathf.Sin(i / (float)rate * 60f * 6.283f) * 0.4f) * beat * Mathf.Lerp(0.3f, 0.8f, k);
-        }
-        c = AudioClip.Create("Growth Throb", n, 1, rate, false);
-        c.SetData(d, 0);
-        throbs[seconds] = c;
-        return c;
-    }
+    static float lastLanding;
 
-    static AudioClip BurstClip()
+    // A wet slap where a gib hits the floor or a wall (a few at a time, so a burst doesn't turn into noise).
+    internal void Landing(Vector3 point, float speed)
     {
-        if (burst) return burst;
-        const int rate = 22050;
-        int n = (int)(rate * 1.2f);
-        var d = new float[n];
-        var rng = new System.Random(13);
-        float low = 0f;
-        for (int i = 0; i < n; i++)
+        if (Time.time - lastLanding < 0.07f) return;
+        if (landings == null)
         {
-            float k = i / (float)rate;
-            float noise = (float)rng.NextDouble() * 2f - 1f;
-            low += (noise - low) * 0.15f;
-            float thump = Mathf.Sin(k * Mathf.Lerp(90f, 40f, k) * 6.283f) * Mathf.Exp(-k * 9f);
-            float splatter = low * Mathf.Exp(-k * 3.5f) * 1.6f;
-            d[i] = Mathf.Clamp(thump * 0.9f + splatter, -1f, 1f);
+            var wet = new List<AudioClip>();
+            foreach (AudioClip c in Resources.LoadAll<AudioClip>("Growth")) if (c.name.StartsWith("gib_land")) wet.Add(c);
+            landings = wet.ToArray();
         }
-        burst = AudioClip.Create("Growth Burst", n, 1, rate, false);
-        burst.SetData(d, 0);
-        return burst;
+        if (landings.Length == 0) return;
+        lastLanding = Time.time;
+        AudioSource.PlayClipAtPoint(landings[Random.Range(0, landings.Length)], point, Mathf.Clamp01(speed / 8f) * volume * 0.7f);
     }
 
     // ---- helpers ----
@@ -800,6 +756,7 @@ public class YellowGrowth : MonoBehaviour
         {
             float hit = c.relativeVelocity.magnitude;
             if (hit < 1f) return;
+            if (owner && c.contactCount > 0 && hit > 2f) owner.Landing(c.GetContact(0).point, hit);
             wobble = Mathf.Min(0.35f, wobble + hit * 0.04f);
             wobbleTime = 0f;
         }

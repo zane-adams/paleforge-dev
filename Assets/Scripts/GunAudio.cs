@@ -1,9 +1,35 @@
 using UnityEngine;
 
-// Generates placeholder gun sounds in code, so the pistol works with no audio files.
-// Assign your own clips on the Pistol and these are ignored.
+// Default gun sounds. The gunshots are made in code; everything else (reloads, pump, dry fire, casings, draw)
+// is real recordings in Audio/Resources/Guns (see the CREDITS.txt there).
+// Assign your own clips on the Pistol / Shotgun and these are ignored.
 public static class GunAudio
 {
+    // Real recordings, loaded once. Where there are a few takes, a random one is picked each time.
+    static readonly System.Collections.Generic.Dictionary<string, AudioClip[]> real = new System.Collections.Generic.Dictionary<string, AudioClip[]>();
+
+    static AudioClip[] RealSet(string name)
+    {
+        if (real.TryGetValue(name, out AudioClip[] set) && set.Length > 0 && set[0]) return set;
+        var list = new System.Collections.Generic.List<AudioClip>();
+        AudioClip single = Resources.Load<AudioClip>("Guns/" + name);
+        if (single) list.Add(single);
+        for (int i = 1; i <= 8; i++)
+        {
+            AudioClip c = Resources.Load<AudioClip>("Guns/" + name + "_" + i);
+            if (c) list.Add(c);
+        }
+        set = list.ToArray();
+        real[name] = set;
+        return set;
+    }
+
+    static AudioClip Real(string name)
+    {
+        AudioClip[] set = RealSet(name);
+        return set.Length > 0 ? set[Random.Range(0, set.Length)] : null;
+    }
+
     const int Rate = 44100;
 
     static AudioClip fire, dryFire, magOut, magIn, slide, draw;
@@ -12,15 +38,15 @@ public static class GunAudio
     static AudioClip[] hulls;
 
     public static AudioClip Fire => fire ? fire : (fire = MakeFire());
-    public static AudioClip DryFire => dryFire ? dryFire : (dryFire = MakeDryFire());
-    public static AudioClip MagOut => magOut ? magOut : (magOut = MakeMagOut());
-    public static AudioClip MagIn => magIn ? magIn : (magIn = MakeMagIn());
-    public static AudioClip Slide => slide ? slide : (slide = MakeSlide());
-    public static AudioClip Draw => draw ? draw : (draw = MakeDraw());
+    public static AudioClip DryFire => Real("shotgun_dry_fire") ?? (dryFire ? dryFire : (dryFire = MakeDryFire()));
+    public static AudioClip MagOut => Real("pistol_mag_out") ?? (magOut ? magOut : (magOut = MakeMagOut()));
+    public static AudioClip MagIn => Real("pistol_mag_in") ?? (magIn ? magIn : (magIn = MakeMagIn()));
+    public static AudioClip Slide => Real("pistol_slide") ?? (slide ? slide : (slide = MakeSlide()));
+    public static AudioClip Draw => Real("draw") ?? (draw ? draw : (draw = MakeDraw()));
     public static AudioClip ShotgunFire => shotgunFire ? shotgunFire : (shotgunFire = MakeShotgunFire());
-    public static AudioClip PumpBack => pumpBack ? pumpBack : (pumpBack = MakePumpBack());
-    public static AudioClip PumpForward => pumpForward ? pumpForward : (pumpForward = MakePumpForward());
-    public static AudioClip ShellInsert => shellInsert ? shellInsert : (shellInsert = MakeShellInsert());
+    public static AudioClip PumpBack => Real("shotgun_pump_back") ?? (pumpBack ? pumpBack : (pumpBack = MakePumpBack()));
+    public static AudioClip PumpForward => Real("shotgun_pump_forward") ?? (pumpForward ? pumpForward : (pumpForward = MakePumpForward()));
+    public static AudioClip ShellInsert => Real("shotgun_shell_insert") ?? (shellInsert ? shellInsert : (shellInsert = MakeShellInsert()));
 
     // Plastic shotgun hulls hitting the floor: duller than brass.
     public static AudioClip[] Hulls
@@ -28,7 +54,10 @@ public static class GunAudio
         get
         {
             if (hulls == null || hulls.Length == 0 || !hulls[0])
-                hulls = new[] { MakeHull(900f, 31), MakeHull(1050f, 32), MakeHull(1200f, 33) };
+            {
+                hulls = RealSet("hull");
+                if (hulls.Length == 0) hulls = new[] { MakeHull(900f, 31), MakeHull(1050f, 32), MakeHull(1200f, 33) };
+            }
             return hulls;
         }
     }
@@ -49,7 +78,10 @@ public static class GunAudio
         get
         {
             if (shells == null || shells.Length == 0 || !shells[0])
-                shells = new[] { MakeShell(2600f, 11), MakeShell(3050f, 12), MakeShell(3500f, 13) };
+            {
+                shells = RealSet("brass");
+                if (shells.Length == 0) shells = new[] { MakeShell(2600f, 11), MakeShell(3050f, 12), MakeShell(3500f, 13) };
+            }
             return shells;
         }
     }

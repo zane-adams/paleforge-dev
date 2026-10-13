@@ -1,0 +1,5 @@
+All sounds here are public domain (CC0 1.0). No credit is required, but thanks to:
+- The Free Firearm Sound Library by Ben Jaszczak (Kickstarter, 2014), mirrored at https://github.com/buddingmonkey/FreeFirearmsSFXLibrary
+  Pistol: Walther PPQ 9mm (detach mag, insert mag, drop slide). Shotgun: Benelli Nova 12 gauge (pump, loading shells, dry fire).
+- Kenney (kenney.nl): "Impact Sounds" (brass and shell casings landing), "RPG Audio" (leather holster for drawing)
+Trimmed from the raw recordings; the gunshots themselves are unchanged.

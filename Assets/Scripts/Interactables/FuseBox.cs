@@ -441,8 +441,7 @@ public class FuseBox : MonoBehaviour
 
     IEnumerator InsertKey(InventoryItem key, Vector3 outward)
     {
-        Play(unlockSound ? unlockSound : Clips.Unlock(), 0.9f, 0.9f);
-        if (!key.model || !keyhole) { yield return Wait(0.6f); yield break; }
+        if (!key.model || !keyhole) { Play(unlockSound ? unlockSound : Clips.Unlock(), 0.9f); yield return Wait(0.6f); yield break; }
 
         Bounds b = ModelUtil.LocalBounds(key.model.transform, key.model.transform);
         Vector3 s = b.size;
@@ -465,6 +464,7 @@ public class FuseBox : MonoBehaviour
                 yield return null;
             }
             yield return Wait(0.2f);
+            Play(unlockSound ? unlockSound : Clips.Unlock(), 0.9f);
             t = 0f;
             while (t < 1f)   // turn
             {
@@ -554,7 +554,7 @@ public class FuseBox : MonoBehaviour
             if (move != 0)
             {
                 int next = selected + move;
-                if (next >= 0 && next < switches.Length && switches[next]) { selected = next; Play(switchSound ? switchSound : Clips.Click(), 0.25f, 1.6f); }
+                if (next >= 0 && next < switches.Length && switches[next]) selected = next;
             }
 
             // mouse: hover picks, click flips
@@ -574,10 +574,25 @@ public class FuseBox : MonoBehaviour
             bool flipIt = click || (kb != null && (kb.eKey.wasPressedThisFrame || kb.enterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame))
                           || (pad != null && pad.buttonSouth.wasPressedThisFrame);
             bool reset = (kb != null && kb.rKey.wasPressedThisFrame) || (pad != null && pad.buttonNorth.wasPressedThisFrame);
-            bool leave = (kb != null && (kb.escapeKey.wasPressedThisFrame || kb.tabKey.wasPressedThisFrame))
+            bool leave = (kb != null && kb.escapeKey.wasPressedThisFrame)
                          || (mouse != null && mouse.rightButton.wasPressedThisFrame) || (pad != null && pad.buttonEast.wasPressedThisFrame);
+            bool notes = (kb != null && (kb.tabKey.wasPressedThisFrame || kb.nKey.wasPressedThisFrame))
+                         || (pad != null && pad.selectButton.wasPressedThisFrame);
 
             if (leave) break;
+            if (notes && Inventory.Instance)
+            {
+                // read your notes without leaving the puzzle
+                ShowHighlight(-1);
+                group.alpha = 0f;
+                bool closed = false;
+                Inventory.Instance.OpenFilesTab(() => closed = true);
+                while (!closed) yield return null;
+                yield return null;   // so the key that closed the notes doesn't also do something here
+                group.alpha = 1f;
+                SetSwitchHints();
+                continue;
+            }
             if (reset) { ResetSwitches(); Play(switchSound ? switchSound : Clips.Click(), 0.7f, 0.8f); }
             else if (flipIt) yield return Flip(selected, viewPos, viewRot);
 
@@ -591,8 +606,8 @@ public class FuseBox : MonoBehaviour
     void SetSwitchHints()
     {
         hint.Content = InputHints.UsingGamepad
-            ? "{LStick}  Select          {Cross}  Flip          {Triangle}  Reset          {Circle}  Leave"
-            : "WASD / MOUSE  Select          E / CLICK  Flip          R  Reset          ESC  Leave";
+            ? "{LStick}  Select          {Cross}  Flip          {Triangle}  Reset          {Create}  Notes          {Circle}  Leave"
+            : "WASD / MOUSE  Select          E / CLICK  Flip          R  Reset          TAB  Notes          ESC  Leave";
     }
 
     IEnumerator Flip(int i, Vector3 viewPos, Quaternion viewRot)
@@ -780,62 +795,40 @@ public class FuseBox : MonoBehaviour
     }
 
     // ======================================================================
-    // Default sounds, made in code
+    // Default sounds: real recordings in Audio/Resources/Interact (set your own above to replace them)
     // ======================================================================
 
     static class Clips
     {
-        static AudioClip click, rattle, unlock, creak, clunk, trip, power;
-        const int Rate = 22050;
+        static AudioClip rattle, unlock, creak, clunk, trip, power;
+        static AudioClip[] clicks;
 
-        static AudioClip Make(string name, float seconds, Func<float, System.Random, float> f, int seed)
+        static AudioClip Get(ref AudioClip c, string name)
         {
-            int n = (int)(Rate * seconds);
-            var d = new float[n];
-            var rng = new System.Random(seed);
-            for (int i = 0; i < n; i++) d[i] = Mathf.Clamp(f(i / (float)Rate, rng), -1f, 1f);
-            AudioClip c = AudioClip.Create(name, n, 1, Rate, false);
-            c.SetData(d, 0);
+            if (!c) c = Resources.Load<AudioClip>("Interact/" + name);
             return c;
         }
 
-        static float Noise(System.Random r) => (float)r.NextDouble() * 2f - 1f;
-
-        public static AudioClip Click() => click ? click : click = Make("Switch Click", 0.12f,
-            (t, r) => (Mathf.Sin(t * 2400f * 6.283f) * 0.5f + Noise(r) * 0.5f) * Mathf.Exp(-t * 80f), 1);
-
-        public static AudioClip Rattle() => rattle ? rattle : rattle = Make("Box Rattle", 0.5f,
-            (t, r) => { float h = (t * 14f) % 1f; return (Mathf.Sin(t * 1800f * 6.283f) * 0.5f + Noise(r) * 0.5f) * Mathf.Exp(-h * 12f) * 0.6f; }, 2);
-
-        public static AudioClip Unlock() => unlock ? unlock : unlock = Make("Box Unlock", 1.5f,
-            (t, r) =>
+        public static AudioClip Click()
+        {
+            if (clicks == null || clicks.Length == 0)
             {
-                float scrape = t < 0.8f ? Noise(r) * 0.12f * Mathf.Sin(t / 0.8f * Mathf.PI) : 0f;   // key sliding in
-                float k = t - 1.05f;
-                float clack = k > 0f ? (Mathf.Sin(k * 300f * 6.283f) * 0.6f + Noise(r) * 0.4f) * Mathf.Exp(-k * 35f) : 0f;   // lock turns
-                return scrape + clack * 0.8f;
-            }, 3);
+                var list = new List<AudioClip>();
+                for (int i = 1; i <= 4; i++)
+                {
+                    AudioClip c = Resources.Load<AudioClip>("Interact/switch_flip_" + i);
+                    if (c) list.Add(c);
+                }
+                clicks = list.ToArray();
+            }
+            return clicks.Length > 0 ? clicks[UnityEngine.Random.Range(0, clicks.Length)] : null;
+        }
 
-        public static AudioClip Creak() => creak ? creak : creak = Make("Lid Creak", 0.9f,
-            (t, r) => Mathf.Sin(t * (220f + 60f * Mathf.Sin(t * 9f)) * 6.283f) * Mathf.Sin(t / 0.9f * Mathf.PI) * 0.25f + Noise(r) * 0.03f, 4);
-
-        public static AudioClip Clunk() => clunk ? clunk : clunk = Make("Fuse Clunk", 0.35f,
-            (t, r) => (Mathf.Sin(t * 160f * 6.283f) * 0.7f + Noise(r) * 0.3f) * Mathf.Exp(-t * 18f), 5);
-
-        public static AudioClip Trip() => trip ? trip : trip = Make("Breaker Trip", 0.9f,
-            (t, r) =>
-            {
-                float bang = (Noise(r) * 0.8f + Mathf.Sin(t * 70f * 6.283f) * 0.6f) * Mathf.Exp(-t * 9f);
-                float buzz = Mathf.Sign(Mathf.Sin(t * 120f * 6.283f)) * 0.15f * Mathf.Exp(-t * 4f);
-                return bang + buzz;
-            }, 6);
-
-        public static AudioClip Power() => power ? power : power = Make("Power On", 2.2f,
-            (t, r) =>
-            {
-                float clunk = (Mathf.Sin(t * 90f * 6.283f) * 0.8f + Noise(r) * 0.3f) * Mathf.Exp(-t * 10f);
-                float hum = (Mathf.Sin(t * 60f * 6.283f) + 0.5f * Mathf.Sin(t * 120f * 6.283f)) * 0.18f * Mathf.Clamp01(t * 2f) * Mathf.Clamp01((2.2f - t) * 2f);
-                return clunk + hum;
-            }, 7);
+        public static AudioClip Rattle() => Get(ref rattle, "box_rattle");
+        public static AudioClip Unlock() => Get(ref unlock, "box_unlock");
+        public static AudioClip Creak() => Get(ref creak, "box_lid_open");
+        public static AudioClip Clunk() => Get(ref clunk, "fuse_insert");
+        public static AudioClip Trip() => Get(ref trip, "breaker_trip");
+        public static AudioClip Power() => Get(ref power, "power_on");
     }
 }

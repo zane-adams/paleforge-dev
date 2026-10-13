@@ -8,9 +8,12 @@ EditorBuildSettings:
   - enabled: 0
     path: Assets/Scenes/SampleScene.unity
     guid: 99c9720ab356a0642a771bea13969a05
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/Zanes_Scene.unity
     guid: c9b726d2138e4e448866bcc1b744a7e1
+  - enabled: 1
+    path: Assets/Scenes/DemoScene.unity
+    guid: 7067bbd26dd408c41b12c1f01f64322e
   m_configObjects:
     com.unity.input.settings: {fileID: 11400000, guid: 6eaf0d175bc4d264db376d217da795c2, type: 2}
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

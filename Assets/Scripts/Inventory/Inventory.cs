@@ -188,6 +188,24 @@ public class Inventory : MonoBehaviour
         cb?.Invoke(picked);
     }
 
+    // ---------------- reading notes from somewhere else (e.g. the breaker box puzzle) ----------------
+    // Opens straight to the Files tab, even while another screen has the game paused. closed runs when it shuts.
+    private Action readDone;
+
+    public void OpenFilesTab(Action closed)
+    {
+        if (IsOpen || busy || canvas == null) { closed?.Invoke(); return; }
+        readDone = closed;
+        StartCoroutine(OpenMenu(Tab.Files));
+    }
+
+    void FinishReading()
+    {
+        Action rd = readDone;
+        readDone = null;
+        rd?.Invoke();
+    }
+
     bool Usable(InventoryItem item)
     {
         if (UseMode) return item != null && useFilter(item);
@@ -445,7 +463,7 @@ public class Inventory : MonoBehaviour
             float w = Mathf.Max(60f, t.preferredWidth);
             UIUtil.Place(t.rectTransform, x, 48f, w + 4f, 70f);
             t.color = on ? new Color(0.93f, 0.92f, 0.88f) : new Color(0.6f, 0.59f, 0.55f, 0.6f);
-            if (on) UIUtil.Place(tabTick, x, 118f, w, 6f);
+            if (on) UIUtil.Place(tabTick, x, 122f, w, 3f);
             x += w + 56f;
         }
         UIUtil.Place(tabKeys.Rect, x - 10f, 70f, 400f, 44f);
@@ -490,6 +508,7 @@ public class Inventory : MonoBehaviour
                 if (canvas) canvas.gameObject.SetActive(false);
                 GameMenu.Pop();
                 FinishUse();
+                FinishReading();
             }
         }
     }
@@ -518,6 +537,7 @@ public class Inventory : MonoBehaviour
             combineFirst = null;
             statusTimer = 0f;
             FinishUse();   // tell whoever asked which item was used (or none)
+            FinishReading();
         }
         yield return null; // let this frame's key press finish
     }
@@ -697,8 +717,8 @@ public class Inventory : MonoBehaviour
             s.icon.color = item != null && !Usable(item) ? new Color(0f, 0f, 0f, 0.92f) : Color.white;   // blacked out
             bool sel = i == selected;
             float pulse = 0.7f + 0.3f * Mathf.Sin(Time.unscaledTime * 5f);
-            UIUtil.SetBorderColor(s.rect, sel ? new Color(0.86f, 0.74f, 0.38f, 0.8f) : new Color(0.62f, 0.6f, 0.55f, 0.35f));
-            s.fill.color = sel ? new Color(0.25f, 0.2f, 0.08f, 0.35f) : new Color(0.03f, 0.03f, 0.03f, 0.38f);
+            UIUtil.SetBorderColor(s.rect, sel ? new Color(1f, 1f, 1f, 0.85f) : new Color(1f, 1f, 1f, 0.18f));
+            s.fill.color = sel ? new Color(1f, 1f, 1f, 0.08f) : new Color(0f, 0f, 0f, 0.5f);
             s.corners.SetActive(sel);
             foreach (Image c in s.corners.GetComponentsInChildren<Image>()) c.color = new Color(0.86f, 0.74f, 0.38f, pulse);
             s.number.color = sel ? new Color(0.86f, 0.74f, 0.38f) : new Color(0.6f, 0.59f, 0.55f, 0.7f);
@@ -825,26 +845,19 @@ public class Inventory : MonoBehaviour
         group = canvas.GetComponent<CanvasGroup>();
         group.alpha = 0f;
 
-        Color accent = new Color(0.86f, 0.74f, 0.38f);          // tarnished yellow
-        Color line = new Color(0.62f, 0.6f, 0.55f, 0.45f);
-        Color panel = new Color(0.02f, 0.02f, 0.02f, 0.55f);
-        Color text = new Color(0.93f, 0.92f, 0.88f);
-        Color dim = new Color(0.6f, 0.59f, 0.55f);
+        // plain, quiet colours: white text, grey lines, dark see-through panels
+        Color accent = new Color(0.92f, 0.92f, 0.9f);
+        Color line = new Color(1f, 1f, 1f, 0.18f);
+        Color panel = new Color(0f, 0f, 0f, 0.5f);
+        Color text = new Color(0.92f, 0.92f, 0.9f);
+        Color dim = new Color(0.6f, 0.6f, 0.58f);
 
         // blurred game behind, darkened at the edges, with faint scanlines
         backdrop = UIUtil.Raw("Blurred Background", canvas.transform);
         UIUtil.Stretch(backdrop.rectTransform);
         backdrop.color = new Color(0.5f, 0.5f, 0.5f, 1f);
-        Image tint = UIUtil.Image("Tint", canvas.transform, new Color(0.02f, 0.015f, 0f, 0.35f));
+        Image tint = UIUtil.Image("Tint", canvas.transform, new Color(0f, 0f, 0f, 0.55f));
         UIUtil.Stretch(tint.rectTransform);
-        RawImage vignette = UIUtil.Raw("Vignette", canvas.transform);
-        UIUtil.Stretch(vignette.rectTransform);
-        vignette.texture = VignetteTexture();
-        RawImage scan = UIUtil.Raw("Scanlines", canvas.transform);
-        UIUtil.Stretch(scan.rectTransform);
-        scan.texture = ScanlineTexture();
-        scan.uvRect = new Rect(0f, 0f, 1f, 1080f / 4f);
-        scan.color = new Color(1f, 1f, 1f, 0.5f);
 
         // header
         string[] tabNames = { "ITEMS", "MAP", "FILES" };
@@ -859,21 +872,20 @@ public class Inventory : MonoBehaviour
             tabLabels[i] = t;
         }
         tabKeys = HintLine.Create("Tab Keys", canvas.transform, f, 20, dim, TextAnchor.MiddleLeft);
-        Image rule = UIUtil.Image("Rule", canvas.transform, accent);
-        UIUtil.Place(rule.rectTransform, 120f, 124f, 1680f, 2f);
+        Image rule = UIUtil.Image("Rule", canvas.transform, line);
+        UIUtil.Place(rule.rectTransform, 120f, 124f, 1680f, 1f);
         Image ruleTick = UIUtil.Image("Rule Tick", canvas.transform, accent);
         tabTick = ruleTick.rectTransform;
-        UIUtil.Place(tabTick, 120f, 118f, 90f, 6f);
+        UIUtil.Place(tabTick, 120f, 122f, 90f, 3f);
 
         // everything below belongs to the ITEMS tab
         itemsPage = UIUtil.Rect("Items Page", canvas.transform);
         UIUtil.Stretch(itemsPage);
 
         // heart monitor
-        Label(itemsPage, f, "CONDITION", 120f, 146f, accent);
-        RectTransform monitor = UIUtil.Box("Monitor", itemsPage, line, new Color(0f, 0.025f, 0.012f, 0.6f), 1f);
+        Label(itemsPage, f, "CONDITION", 120f, 146f, dim);
+        RectTransform monitor = UIUtil.Box("Monitor", itemsPage, line, panel, 1f);
         UIUtil.Place(monitor, 120f, 176f, 520f, 190f);
-        Corners(monitor, accent, 18f, 3f);
         RectTransform graphRect = UIUtil.Rect("ECG", monitor);
         graphRect.anchorMin = Vector2.zero; graphRect.anchorMax = Vector2.one;
         graphRect.offsetMin = new Vector2(14f, 46f); graphRect.offsetMax = new Vector2(-14f, -14f);
@@ -888,23 +900,22 @@ public class Inventory : MonoBehaviour
         // big preview of the selected item: no box, just corner marks
         RectTransform previewBox = UIUtil.Rect("Preview", itemsPage);
         UIUtil.Place(previewBox, 120f, 396f, 520f, 494f);
-        Corners(previewBox, line, 34f, 2f);
         preview = UIUtil.Raw("Item", previewBox);
         preview.rectTransform.anchorMin = preview.rectTransform.anchorMax = preview.rectTransform.pivot = new Vector2(0.5f, 0.5f);
         preview.rectTransform.sizeDelta = new Vector2(480f, 480f);
         preview.material = ChromaKey.Material;
         previewEmpty = UIUtil.Text("Empty", previewBox, f, 24, new Color(0.45f, 0.45f, 0.43f), TextAnchor.MiddleCenter);
         UIUtil.Stretch(previewEmpty.rectTransform);
-        previewEmpty.text = "- EMPTY -";
+        previewEmpty.text = "";
 
         // the item slots: see-through, numbered, with corner marks on the selected one
         float size = 210f, gap = 20f, x0 = 760f, y0 = 176f;
-        Label(itemsPage, f, "ITEMS", x0, 146f, accent);
+        Label(itemsPage, f, "ITEMS", x0, 146f, dim);
         for (int i = 0; i < slots; i++)
         {
             int cx = i % columns, cy = i / columns;
             var s = new Slot();
-            s.rect = UIUtil.Box("Slot " + (i + 1), itemsPage, line, new Color(0.03f, 0.03f, 0.03f, 0.38f), 1f);
+            s.rect = UIUtil.Box("Slot " + (i + 1), itemsPage, line, panel, 1f);
             UIUtil.Place(s.rect, x0 + cx * (size + gap), y0 + cy * (size + gap), size, size);
             s.fill = s.rect.GetComponent<Image>();
             s.icon = UIUtil.Raw("Icon", s.rect);
@@ -912,10 +923,10 @@ public class Inventory : MonoBehaviour
             s.icon.material = ChromaKey.Material;
             s.number = UIUtil.Text("Number", s.rect, f, 16, dim, TextAnchor.UpperLeft);
             UIUtil.Stretch(s.number.rectTransform, 8f);
-            s.number.text = (i + 1).ToString("00");
-            s.tag = UIUtil.Text("Tag", s.rect, f, 18, new Color(0.55f, 1f, 0.6f), TextAnchor.LowerRight);
+            s.number.text = "";
+            s.tag = UIUtil.Text("Tag", s.rect, f, 18, dim, TextAnchor.LowerRight);
             UIUtil.Stretch(s.tag.rectTransform, 10f);
-            s.corners = Corners(s.rect, accent, 26f, 4f).gameObject;
+            s.corners = UIUtil.Rect("Corners", s.rect).gameObject;   // (no corner marks)
 
             // condition bar along the bottom of the slot, for things that wear out
             Image barBack = UIUtil.Image("Condition", s.rect, new Color(0f, 0f, 0f, 0.65f));
@@ -937,23 +948,19 @@ public class Inventory : MonoBehaviour
         float infoW = columns * (size + gap) - gap;
         RectTransform info = UIUtil.Box("Info", itemsPage, line, panel, 1f);
         UIUtil.Place(info, x0, infoY, infoW, Mathf.Max(160f, 890f - infoY));
-        Image infoBar = UIUtil.Image("Bar", info, accent);
-        infoBar.rectTransform.anchorMin = new Vector2(0f, 0f); infoBar.rectTransform.anchorMax = new Vector2(0f, 1f);
-        infoBar.rectTransform.pivot = new Vector2(0f, 0.5f);
-        infoBar.rectTransform.offsetMin = new Vector2(0f, 0f); infoBar.rectTransform.offsetMax = new Vector2(5f, 0f);
-        itemName = UIUtil.Text("Name", info, f, 34, accent, TextAnchor.UpperLeft);
+        itemName = UIUtil.Text("Name", info, f, 34, text, TextAnchor.UpperLeft);
         UIUtil.Bold(itemName);
         UIUtil.Place(itemName.rectTransform, 30f, 16f, infoW - 60f, 44f);
         itemDesc = UIUtil.Text("Description", info, f, 24, new Color(0.84f, 0.83f, 0.79f), TextAnchor.UpperLeft);
         UIUtil.Place(itemDesc.rectTransform, 30f, 66f, infoW - 60f, 100f);
-        status = HintLine.Create("Status", info, f, 22, accent, TextAnchor.MiddleLeft);
+        status = HintLine.Create("Status", info, f, 22, text, TextAnchor.MiddleLeft);
         status.Rect.anchorMin = Vector2.zero; status.Rect.anchorMax = new Vector2(1f, 0f);
         status.Rect.pivot = new Vector2(0f, 0f);
         status.Rect.offsetMin = new Vector2(30f, 12f); status.Rect.offsetMax = new Vector2(-24f, 44f);
         status.Alpha = 0f;
 
         // control hints along the bottom, over a faint strip
-        Image strip = UIUtil.Image("Hint Strip", canvas.transform, new Color(0f, 0f, 0f, 0.45f));
+        Image strip = UIUtil.Image("Hint Strip", canvas.transform, new Color(0f, 0f, 0f, 0f));
         RectTransform sr = strip.rectTransform;
         sr.anchorMin = new Vector2(0f, 0f); sr.anchorMax = new Vector2(1f, 0f); sr.pivot = new Vector2(0.5f, 0f);
         sr.anchoredPosition = new Vector2(0f, 40f); sr.sizeDelta = new Vector2(0f, 52f);

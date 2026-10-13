@@ -1,0 +1,5 @@
+All sounds here are public domain (CC0 1.0). No credit is required, but thanks to:
+
+building_hum_aircon.ogg  "Air conditioner" by TimBahrij, https://freesound.org/people/TimBahrij/sounds/234918/
+                         (looped version from https://github.com/DNAABR/ambient-sounds-library)
+Distant/*.ogg            Kenney "Impact Sounds", https://kenney.nl (CC0)

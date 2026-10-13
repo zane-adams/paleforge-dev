@@ -8,13 +8,13 @@ using UnityEngine.UI;
 // Created and driven by the Intercom (or anything else that wants to show dialogue).
 public class DialogueBox : MonoBehaviour
 {
-    public Color panelColor = new Color(0.02f, 0.02f, 0.02f, 0.62f);
-    public Color borderColor = new Color(0.62f, 0.6f, 0.55f, 0.45f);
-    public Color accentColor = new Color(0.86f, 0.74f, 0.38f);   // tarnished yellow, same as the inventory
-    public Color textColor = new Color(0.9f, 0.89f, 0.85f);
-    public Color speakerColor = new Color(0.86f, 0.74f, 0.38f);
-    public Color choiceColor = new Color(0.6f, 0.59f, 0.55f);
-    public Color selectedChoiceColor = new Color(0.86f, 0.74f, 0.38f);
+    public Color panelColor = new Color(0f, 0f, 0f, 0.65f);
+    public Color borderColor = new Color(1f, 1f, 1f, 0.18f);
+    public Color accentColor = new Color(0.92f, 0.92f, 0.9f);
+    public Color textColor = new Color(0.92f, 0.92f, 0.9f);
+    public Color speakerColor = new Color(0.7f, 0.7f, 0.68f);
+    public Color choiceColor = new Color(0.6f, 0.6f, 0.58f);
+    public Color selectedChoiceColor = new Color(1f, 1f, 1f);
 
     public bool IsShowing => group && group.alpha > 0.01f;
 
@@ -63,27 +63,13 @@ public class DialogueBox : MonoBehaviour
         group.interactable = false;
         group.blocksRaycasts = false;
 
-        // the box: see-through panel, thin outline, faint scanlines, yellow side bar and corner marks
+        // the box: a plain see-through panel with a thin outline
         RectTransform panel = UIUtil.Box("Panel", transform, borderColor, panelColor, 1f);
         panel.anchorMin = new Vector2(0.14f, 0.04f);
         panel.anchorMax = new Vector2(0.86f, 0.31f);
         panel.offsetMin = panel.offsetMax = Vector2.zero;
 
-        RawImage scan = UIUtil.Raw("Scanlines", panel);
-        UIUtil.Stretch(scan.rectTransform, 1f);
-        scan.texture = ScanlineTexture();
-        scan.uvRect = new Rect(0f, 0f, 1f, 50f);
-        scan.color = new Color(1f, 1f, 1f, 0.5f);
-
-        Image bar = UIUtil.Image("Side Bar", panel, accentColor);
-        bar.rectTransform.anchorMin = new Vector2(0f, 0f);
-        bar.rectTransform.anchorMax = new Vector2(0f, 1f);
-        bar.rectTransform.pivot = new Vector2(0f, 0.5f);
-        bar.rectTransform.offsetMin = Vector2.zero;
-        bar.rectTransform.offsetMax = new Vector2(4f, 0f);
-        Corners(panel, accentColor, 16f, 3f);
-
-        // speaker's name sits just above the box, with a short yellow rule under it
+        // speaker's name sits just above the box
         RectTransform speaker = UIUtil.Rect("Speaker", panel);
         speaker.anchorMin = speaker.anchorMax = speaker.pivot = new Vector2(0f, 1f);
         speaker.anchoredPosition = new Vector2(20f, 16f);   // in from the left edge, up off the box
@@ -93,10 +79,6 @@ public class DialogueBox : MonoBehaviour
         speakerText.fontStyle = FontStyle.Bold;
         UIUtil.Stretch(speakerText.rectTransform);
         speakerText.rectTransform.offsetMin = new Vector2(0f, 10f);
-        Image rule = UIUtil.Image("Rule", speaker, accentColor);
-        rule.rectTransform.anchorMin = rule.rectTransform.anchorMax = rule.rectTransform.pivot = new Vector2(0f, 0f);
-        rule.rectTransform.anchoredPosition = Vector2.zero;
-        rule.rectTransform.sizeDelta = new Vector2(60f, 2f);
 
         bodyText = NewText("Body", panel, 24, textColor, TextAnchor.UpperLeft);
         RectTransform br = bodyText.rectTransform;
@@ -126,7 +108,7 @@ public class DialogueBox : MonoBehaviour
         choicesRoot.offsetMin = new Vector2(40f, 14f);
         choicesRoot.offsetMax = new Vector2(-30f, 14f);
 
-        Image highlight = UIUtil.Image("Selection", choicesRoot, new Color(accentColor.r, accentColor.g, accentColor.b, 0.12f));
+        Image highlight = UIUtil.Image("Selection", choicesRoot, new Color(1f, 1f, 1f, 0.08f));
         selectionBar = highlight.rectTransform;
         selectionBar.anchorMin = new Vector2(0f, 0f);
         selectionBar.anchorMax = new Vector2(1f, 0f);

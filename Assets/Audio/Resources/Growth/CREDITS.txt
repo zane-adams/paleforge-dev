@@ -1,0 +1,4 @@
+All sounds here are public domain (CC0 1.0), trimmed and layered from real recordings. No credit is required, but thanks to:
+- rubberduck (OpenGameArt): "40 CC0 water/splash/slime SFX" and "25 CC0 mud SFX"
+- Ben Burnes / Abstraction (abstractionmusic.com): "Micro Pack - Melon" (gooshy sounds, rip and tear), "Retail Therapy" (beefy thud)
+All collected in https://github.com/lavenderdotpet/CC0-Public-Domain-Sounds
