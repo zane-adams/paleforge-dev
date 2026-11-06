@@ -22,6 +22,10 @@ public class BreakableWall : MonoBehaviour
     public GameObject brokenPrefab;
     [Tooltip("Chunk grid for the automatic break (width, height, depth).")]
     public Vector3Int chunks = new Vector3Int(4, 3, 1);
+    [Tooltip("Optional texture for the chunks (e.g. broken brick or plaster inside). Empty = the wall's own material.")]
+    public Texture chunkTexture;
+    [Tooltip("How many times the chunk texture repeats across each chunk.")]
+    public Vector2 chunkTextureTiling = Vector2.one;
     public float breakForce = 6f;
     public float upwardForce = 1.5f;
     [Tooltip("Seconds before debris shrinks away.")]
@@ -34,6 +38,11 @@ public class BreakableWall : MonoBehaviour
     public float smashStandOff = 0.9f;
 
     public static readonly List<BreakableWall> All = new List<BreakableWall>();
+
+    // Set by other scripts (BossPillar): even cubes of this size instead of the Chunks grid (0 = use the grid),
+    // and whether the pieces can bump into the player.
+    [HideInInspector] public float cubeChunkSize = 0f;
+    [HideInInspector] public bool chunksHitPlayer = true;
 
     public bool IsBroken { get; private set; }
     public event Action<BreakableWall> Broken;
@@ -135,6 +144,12 @@ public class BreakableWall : MonoBehaviour
     void SpawnPrefab(Vector3 from)
     {
         GameObject broken = Instantiate(brokenPrefab, transform.position, transform.rotation);
+        if (!chunksHitPlayer)
+        {
+            Collider[] playerCols = PlayerColliders();
+            foreach (Collider c in broken.GetComponentsInChildren<Collider>())
+                foreach (Collider pc in playerCols) if (pc) Physics.IgnoreCollision(c, pc);
+        }
         foreach (Rigidbody rb in broken.GetComponentsInChildren<Rigidbody>())
         {
             Push(rb, from);
@@ -143,13 +158,28 @@ public class BreakableWall : MonoBehaviour
         debris.Add(broken);
     }
 
+    // Every collider on the player (the CharacterController and anything else on it).
+    static Collider[] PlayerColliders()
+    {
+        GameObject pl = GameObject.FindGameObjectWithTag("Player");
+        if (!pl) return new Collider[0];
+        Transform root = pl.transform.root;
+        return root.GetComponentsInChildren<Collider>(true);
+    }
+
     void SpawnChunks(Vector3 from)
     {
         Bounds local = LocalBounds();
-        Material mat = renderers.Length > 0 ? renderers[0].sharedMaterial : null;
+        Material mat = ChunkMaterial(renderers.Length > 0 ? renderers[0].sharedMaterial : null);
 
         Vector3Int n = new Vector3Int(Mathf.Max(1, chunks.x), Mathf.Max(1, chunks.y), Mathf.Max(1, chunks.z));
+        Vector3 world = Vector3.Scale(local.size, transform.lossyScale);
+        if (cubeChunkSize > 0f)   // as many even cubes as fit
+            n = new Vector3Int(Mathf.Max(1, Mathf.RoundToInt(Mathf.Abs(world.x) / cubeChunkSize)),
+                               Mathf.Max(1, Mathf.RoundToInt(Mathf.Abs(world.y) / cubeChunkSize)),
+                               Mathf.Max(1, Mathf.RoundToInt(Mathf.Abs(world.z) / cubeChunkSize)));
         Vector3 cell = new Vector3(local.size.x / n.x, local.size.y / n.y, local.size.z / n.z);
+        Collider[] playerCols = chunksHitPlayer ? null : PlayerColliders();
 
         for (int x = 0; x < n.x; x++)
             for (int y = 0; y < n.y; y++)
@@ -160,14 +190,49 @@ public class BreakableWall : MonoBehaviour
                     GameObject chunk = GameObject.CreatePrimitive(PrimitiveType.Cube);
                     chunk.name = name + " Debris";
                     chunk.transform.SetPositionAndRotation(transform.TransformPoint(lp), transform.rotation);
-                    chunk.transform.localScale = Vector3.Scale(cell, transform.lossyScale) * Random.Range(0.8f, 1f);
+                    chunk.transform.localScale = cubeChunkSize > 0f
+                        ? Vector3.one * cubeChunkSize * Random.Range(0.75f, 1f)                  // cubes
+                        : Vector3.Scale(cell, transform.lossyScale) * Random.Range(0.8f, 1f);
+                    if (cubeChunkSize > 0f) chunk.transform.rotation = transform.rotation * Quaternion.Euler(Random.Range(-15f, 15f), Random.Range(0f, 90f), Random.Range(-15f, 15f));
                     if (mat) chunk.GetComponent<Renderer>().sharedMaterial = mat;
+                    if (playerCols != null)   // the player walks through them
+                        foreach (Collider pc in playerCols) if (pc) Physics.IgnoreCollision(chunk.GetComponent<Collider>(), pc);
 
                     Rigidbody rb = chunk.AddComponent<Rigidbody>();
                     rb.mass = 2f;
                     Push(rb, from);
                     debris.Add(chunk);
                 }
+    }
+
+    // The chunks' material: the wall's own, or a copy of it with Chunk Texture swapped in (made once).
+    private Material chunkMat;
+    private Texture chunkMatTexture;
+    private Vector2 chunkMatTiling;
+
+    Material ChunkMaterial(Material wallMat)
+    {
+        if (!chunkTexture) return wallMat;
+        if (chunkMat && chunkMatTexture == chunkTexture && chunkMatTiling == chunkTextureTiling) return chunkMat;
+
+        if (wallMat) chunkMat = new Material(wallMat);
+        else
+        {
+            Shader sh = Shader.Find("Universal Render Pipeline/Lit");
+            if (!sh) sh = Shader.Find("Standard");
+            chunkMat = new Material(sh);
+        }
+        chunkMat.name = name + " Chunks";
+        foreach (string prop in new[] { "_BaseMap", "_MainTex" })
+            if (chunkMat.HasProperty(prop))
+            {
+                chunkMat.SetTexture(prop, chunkTexture);
+                chunkMat.SetTextureScale(prop, chunkTextureTiling);
+                chunkMat.SetTextureOffset(prop, Vector2.zero);
+            }
+        chunkMatTexture = chunkTexture;
+        chunkMatTiling = chunkTextureTiling;
+        return chunkMat;
     }
 
     void Push(Rigidbody rb, Vector3 from)

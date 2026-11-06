@@ -1,0 +1,113 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1001 &6494345881516558205
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: -8679921383154817045, guid: 9479524dfc6579c4eb006ce099359957, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 10.517785
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 9479524dfc6579c4eb006ce099359957, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 10.517785
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 9479524dfc6579c4eb006ce099359957, type: 3}
+      propertyPath: m_LocalScale.z
+      value: 10.517785
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 9479524dfc6579c4eb006ce099359957, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: -10.892345
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 9479524dfc6579c4eb006ce099359957, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0.12799011
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 9479524dfc6579c4eb006ce099359957, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: -36.699787
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 9479524dfc6579c4eb006ce099359957, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 0.18310025
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 9479524dfc6579c4eb006ce099359957, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: -0.18292566
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 9479524dfc6579c4eb006ce099359957, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0.68292546
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 9479524dfc6579c4eb006ce099359957, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0.6830998
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 9479524dfc6579c4eb006ce099359957, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: -89.98
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 9479524dfc6579c4eb006ce099359957, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 9479524dfc6579c4eb006ce099359957, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 149.99
+      objectReference: {fileID: 0}
+    - target: {fileID: 919132149155446097, guid: 9479524dfc6579c4eb006ce099359957, type: 3}
+      propertyPath: m_Name
+      value: 9mm_240
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 9479524dfc6579c4eb006ce099359957, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1994825681030655284}
+  m_SourcePrefab: {fileID: 100100000, guid: 9479524dfc6579c4eb006ce099359957, type: 3}
+--- !u!1 &6260536720762993196 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: 9479524dfc6579c4eb006ce099359957, type: 3}
+  m_PrefabInstance: {fileID: 6494345881516558205}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &1994825681030655284
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6260536720762993196}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5316ad0584cbfa74a9b4cde79c97854b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ItemPickup
+  promptMessage: 
+  itemName: Pistol Ammo
+  description: A box of 9mm rounds for the Glonk 17.
+  kind: 4
+  viewRotation: {x: 15, y: -35, z: 0}
+  ammoAmount: 15
+  knifeDurability: 100
+  healAmount: 100
+  showExamineScreen: 0
+  examineFirstTimeOnly: 1
+  documentText: 
+  keepDocumentInWorld: 0
+  pageSound: {fileID: 0}
+  mapArea: Patient Wing
+  useDistance: 1.8
+  directLookMargin: 2
+  useAngle: 80
+  pickupSound: {fileID: 0}
+  examineCloseSound: {fileID: 0}
+  volume: 0.8
+  hintTime: 2
+  lastKind: 4

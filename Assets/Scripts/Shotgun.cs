@@ -103,14 +103,6 @@ public class Shotgun : MonoBehaviour
     [Tooltip("Pulls the gun back when your face is this close to a wall (it's long).")]
     public float wallCheckDistance = 0.9f;
 
-    [Header("PS1 Look")]
-    [Tooltip("Snap the gun's position and angle to a coarse grid, like the wobbly vertex snapping of the original PlayStation.")]
-    public bool ps1Jitter = true;
-    [Tooltip("Position step in metres.")]
-    public float jitterGrid = 0.0025f;
-    [Tooltip("Angle step in degrees.")]
-    public float jitterAngle = 0.5f;
-
     [Header("Reload (shell by shell)")]
     public float reloadStartTime = 0.3f;
     [Tooltip("Seconds per shell loaded.")]
@@ -550,7 +542,8 @@ public class Shotgun : MonoBehaviour
         if (rb && !rb.isKinematic) rb.AddForceAtPosition(dir * impactForcePerPellet, hit.point, ForceMode.Impulse);
 
         bool creature = hit.collider.GetComponentInParent<CreatureAI>() != null
-                     || hit.collider.GetComponentInParent<ZombieAI>() != null;
+                     || hit.collider.GetComponentInParent<ZombieAI>() != null
+                     || hit.collider.GetComponentInParent<BossAI>() != null || hit.collider.GetComponentInParent<ShedTentacle>() != null;
         bool breakable = hit.collider.GetComponentInParent<BreakableWall>() != null;
         SpawnImpactParticles(hit.point, hit.normal, creature);
         if (!creature && !breakable) SpawnBulletHole(hit);
@@ -818,16 +811,6 @@ public class Shotgun : MonoBehaviour
         root.localPosition = basePos + swayPos + bobPos + Vector3.up * breathe + kickPos + wallPos + lowerPos + pumpPos + reloadPos + sprintPos;
         root.localRotation = baseRot * Quaternion.Euler(swayRot + bobRot + strafeRot + kickRot + wallRot + lowerRot + pumpRot + reloadRot + sprintRot);
 
-        if (ps1Jitter)
-        {
-            float g = Mathf.Max(jitterGrid, 0.0001f);
-            float s = Mathf.Max(jitterAngle, 0.01f);
-            Vector3 p = root.localPosition;
-            Vector3 e = root.localEulerAngles;
-            root.localPosition = new Vector3(Mathf.Round(p.x / g) * g, Mathf.Round(p.y / g) * g, Mathf.Round(p.z / g) * g);
-            root.localEulerAngles = new Vector3(Mathf.Round(e.x / s) * s, Mathf.Round(e.y / s) * s, Mathf.Round(e.z / s) * s);
-        }
-
         if (pump) pump.localPosition = pumpRest + pumpBackDir * PumpOffset();
         UpdateHandShell();
     }
@@ -906,6 +889,21 @@ public class Shotgun : MonoBehaviour
     }
 
     // 12 gauge shell, low-poly to match the gun. Its length runs along local Y.
+    // Turns off the PS1 shader's vertex wobble on the gun only (the world keeps it).
+    static void NoVertexSnap(Transform t)
+    {
+        var block = new MaterialPropertyBlock();
+        foreach (Renderer r in t.GetComponentsInChildren<Renderer>(true))
+        {
+            bool snaps = false;
+            foreach (Material m in r.sharedMaterials) if (m && m.HasProperty("_SnapResolution")) snaps = true;
+            if (!snaps) continue;
+            r.GetPropertyBlock(block);
+            block.SetFloat("_SnapResolution", 0f);
+            r.SetPropertyBlock(block);
+        }
+    }
+
     GameObject BuildShellVisual(string name, Transform parent, bool castShadows)
     {
         return PS1ShotgunModel.BuildShell(name, parent, castShadows);
@@ -995,6 +993,8 @@ public class Shotgun : MonoBehaviour
             loadUpDir = loadPort.parent.InverseTransformVector(root.up); // one world metre 'up', in local units
             handShell.gameObject.SetActive(false);
         }
+
+        NoVertexSnap(root);
 
         // muzzle flash and light
         flashObject = new GameObject("Muzzle Flash");

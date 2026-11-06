@@ -313,9 +313,11 @@ public class ZombieAI : MonoBehaviour
         audioSource.maxDistance = 25f;
         audioSource.rolloffMode = AudioRolloffMode.Linear;
         audioSource.playOnAwake = false;
+        if (!GetComponent<ZombieFootsteps>()) gameObject.AddComponent<ZombieFootsteps>();   // footsteps
 
         home = transform.position;
         homeRotation = transform.rotation;
+        homeScale = transform.localScale;
         health = maxHealth;
         speedFactor = 1f + Random.Range(-speedVariation, speedVariation);
         isFlanker = Random.value < flankerChance;
@@ -1091,6 +1093,13 @@ public class ZombieAI : MonoBehaviour
     private bool meleeHit, burstNoDismember;
     public void TakeMeleeHit(ZombieHitbox box, Vector3 point, Vector3 direction, float damage)
     {
+        if (!enabled)   // hanging out cold: a shot knocks it off the rope
+        {
+            HangingZombie hz = GetComponent<HangingZombie>();
+            if (hz) hz.ShotDown(direction);
+            return;
+        }
+        if (eaten) return;   // being absorbed by the boss
         meleeHit = true;
         burstNoDismember = true;
         TakeHit(box, point, direction, damage);
@@ -1099,6 +1108,13 @@ public class ZombieAI : MonoBehaviour
 
     public void TakeHit(ZombieHitbox box, Vector3 point, Vector3 direction, float damage)
     {
+        if (!enabled)   // hanging out cold: a shot knocks it off the rope
+        {
+            HangingZombie hz = GetComponent<HangingZombie>();
+            if (hz) hz.ShotDown(direction);
+            return;
+        }
+        if (eaten) return;   // being absorbed by the boss
         int r = (int)box.region;
         float mult = box.region == ZombieHitbox.Region.Head ? headMultiplier
                    : box.region == ZombieHitbox.Region.Torso ? torsoMultiplier : limbMultiplier;
@@ -1348,7 +1364,7 @@ public class ZombieAI : MonoBehaviour
     void UpdateDead(float dt)
     {
         PushCorpseAside();
-        body.UpdateRest(dt);
+        if (!hanging) body.UpdateRest(dt);   // a hanging body keeps simulating, so it never pops when it's moved
         if (!canRevive || headDestroyed) return;
 
         if (Time.time >= reviveAt - twitchTime)
@@ -1437,6 +1453,9 @@ public class ZombieAI : MonoBehaviour
 
     public static void ResetAll()
     {
+        // bodies the boss ate come back
+        foreach (ZombieAI z in Consumed.ToArray()) if (z) z.gameObject.SetActive(true);
+        Consumed.Clear();
         attackers.Clear();
         feederChosen = false;
         foreach (ZombieAI z in All.ToArray()) z.ResetToHome();
@@ -1444,6 +1463,9 @@ public class ZombieAI : MonoBehaviour
 
     public void ResetToHome()
     {
+        eaten = false;
+        hanging = false;
+        transform.localScale = homeScale;
         body.RestoreAll();
         headDestroyed = false;
         canRevive = false;
@@ -1482,6 +1504,127 @@ public class ZombieAI : MonoBehaviour
         agent.isStopped = false;
         holding = false;
         agent.SetDestination(target);
+    }
+
+    // ======================================================================
+    // Hanging (HangingZombie): out cold on a rope, a limp ragdoll, until something wakes it
+    // ======================================================================
+
+    private bool hanging;
+    public bool IsHanging => hanging;
+
+    // Bowled over (the boss's rolling ball): goes ragdoll, flies, and gets back up a few seconds later.
+    public void KnockFlying(Vector3 velocity)
+    {
+        if (!enabled || hanging || !body) return;
+        bool down = state == State.Dead || state == State.Reviving || state == State.Dying;
+        if (body.IsRagdoll && down)   // already lying there: just shove the body
+        {
+            body.Push(velocity * 0.5f);
+            return;
+        }
+        // walking, attacking, mid death animation or getting up: all go flying
+        bool wasDying = state == State.Dying;
+        ReleaseToken();
+        Stop();
+        if (agent.enabled) agent.enabled = false;
+        SetState(State.Dead);
+        if (!wasDying) canRevive = !headDestroyed && !eaten;   // a dying one keeps whatever it had
+        reviveAt = Time.time + (wasDying ? Random.Range(reviveDelayMin, reviveDelayMax) : Random.Range(1.5f, 3f));
+        rollAttempts = 0;
+        if (body.IsRagdoll) body.Unfreeze();
+        else body.EnableRagdoll(null, Vector3.zero, transform.position);
+        body.Launch(velocity);
+    }
+
+    // Caught in an explosion: head and limbs blown off, gore everywhere, and what's left flung away. It stays dead.
+    public void BlowApart(Vector3 center, float force)
+    {
+        if (!body) return;
+        if (!enabled)   // hanging out cold: knocked off the rope first
+        {
+            HangingZombie hz = GetComponent<HangingZombie>();
+            if (hz) hz.ShotDown(Vector3.up);
+            if (!enabled) return;
+        }
+        Vector3 hipsPos = body.Hips ? body.Hips.position : transform.position + Vector3.up;
+        Vector3 away = hipsPos - center;
+        away.y = 0f;
+        away = away.sqrMagnitude > 0.0001f ? away.normalized : Random.onUnitSphere;
+        away.y = 0f;
+        away.Normalize();
+
+        ReleaseToken();
+        Stop();
+        if (agent.enabled) agent.enabled = false;
+        health = 0f;
+        canRevive = false;
+        hanging = false;
+        SetState(State.Dead);
+        if (!body.IsRagdoll) body.EnableRagdoll(null, Vector3.zero, transform.position);
+
+        // everything comes off
+        Vector3 up = Vector3.up;
+        if (!headDestroyed) ExplodeHead((away + up).normalized);
+        body.Sever(HumanBodyBones.LeftUpperArm, (away - transform.right + up).normalized);
+        body.Sever(HumanBodyBones.RightUpperArm, (away + transform.right + up).normalized);
+        body.Sever(HumanBodyBones.LeftUpperLeg, (away - transform.right).normalized);
+        body.Sever(HumanBodyBones.RightUpperLeg, (away + transform.right).normalized);
+        float s = body.Scale;
+        ZombieGore.Chunks(hipsPos + up * 0.3f * s, away + up, 12, 0.06f * s, 6f);
+        ZombieGore.Blood(hipsPos + up * 0.3f * s, up, 80, 6f, 1f);
+        if (goreSound) audioSource.PlayOneShot(goreSound, volume);
+
+        // and the torso goes flying
+        body.Launch(away * force + up * force * 0.6f);
+    }
+
+    // A body lying dead on the floor (the boss eats these).
+    public bool IsCorpse => state == State.Dead && !hanging && body && body.IsRagdoll && enabled;
+
+    // Being eaten: it never gets back up.
+    private bool eaten;
+    private Vector3 homeScale = Vector3.one;
+    public static readonly List<ZombieAI> Consumed = new List<ZombieAI>();
+
+    // Eaten by the boss: switched off (not destroyed), so a respawn can bring it back.
+    public void Consume()
+    {
+        if (!Consumed.Contains(this)) Consumed.Add(this);
+        gameObject.SetActive(false);
+    }
+
+    public void MarkEaten()
+    {
+        eaten = true;
+        canRevive = false;
+        if (state == State.Reviving) SetState(State.Dead);
+    }
+    public ZombieBody Body => body;
+
+    // raise: lifts it this far first (up to where the rope holds it).
+    public void HangLimp(float raise)
+    {
+        hanging = true;
+        ReleaseToken();
+        Stop();
+        if (agent.enabled) agent.enabled = false;
+        transform.position += Vector3.up * raise;
+        canRevive = false;          // stays out cold
+        SetState(State.Dead);
+        body.EnableRagdoll(null, Vector3.zero, transform.position);
+    }
+
+    // Comes round after 'delay' seconds (twitching meanwhile), gets up and goes for the player.
+    public void WakeUp(float delay)
+    {
+        if (headDestroyed) return;
+        hanging = false;
+        canRevive = true;
+        health = maxHealth;
+        rollAttempts = 0;
+        reviveAt = Time.time + Mathf.Max(0f, delay);
+        if (state != State.Dead && state != State.Reviving) SetState(State.Dead);
     }
 
     void Stop()

@@ -7,6 +7,9 @@ using UnityEngine.UI;
 // then Enter fades to black and respawns the player at the respawn point.
 public class PlayerDeath : MonoBehaviour
 {
+    // Fired after the player respawns and creatures, walls and doors have been reset (the boss fight restarts on this).
+    public static event System.Action Respawned;
+
     [Header("Respawn")]
     [Tooltip("Where the player comes back. Empty = where they started the level.")]
     public Transform respawnPoint;
@@ -179,6 +182,8 @@ public class PlayerDeath : MonoBehaviour
         if (resetDoors)
             foreach (Door door in FindObjectsByType<Door>(FindObjectsSortMode.None))
                 door.ResetClosed();
+
+        if (resetCreatures) Respawned?.Invoke();
 
         yield return Wait(0.2f);
 

@@ -203,6 +203,13 @@ public class PlayerLook : MonoBehaviour
         if (slowDown) slowTimer = hitSlowDuration;
     }
 
+    // Just shakes the view (nearby impacts, rumbling). No stumble, no push, no slowdown,
+    // so it never interrupts walking or sprinting.
+    public void AddTremor(float strength)
+    {
+        shakeTrauma = Mathf.Clamp01(shakeTrauma + Mathf.Clamp(strength, 0f, 1.5f) * 0.6f);
+    }
+
     // Smoothly turns the view to face a world point (used when knocked down).
     public void FaceTowards(Vector3 worldPoint)
     {

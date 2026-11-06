@@ -256,6 +256,7 @@ public class CreatureAI : MonoBehaviour
 
     void Start()
     {
+        if (!GetComponent<EnforcerFootsteps>()) gameObject.AddComponent<EnforcerFootsteps>();   // heavy footsteps
         if (!player)
         {
             GameObject p = GameObject.FindGameObjectWithTag("Player");
