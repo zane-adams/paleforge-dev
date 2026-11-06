@@ -63,8 +63,10 @@ public class PlayerKnockdown : MonoBehaviour
     public KnockdownType[] types = { Backward(), Sideways(), FaceFirst() };
 
     public Phase CurrentPhase => phase;
-    public bool IsKnockedDown => phase != Phase.None;
-    public bool CanBeKnockedDown => phase == Phase.None && Time.time >= graceEnd;
+    public bool IsKnockedDown => phase != Phase.None || IsHeld;
+    public bool CanBeKnockedDown => phase == Phase.None && !IsHeld && Time.time >= graceEnd;
+    // Grabbed by something (the boss's tentacle). Whatever is holding the player moves them and the view.
+    public bool IsHeld { get; private set; }
     public KnockdownType CurrentType => current;
 
     public event Action<KnockdownType> KnockedDown;
@@ -129,10 +131,39 @@ public class PlayerKnockdown : MonoBehaviour
         }
     }
 
+    // Something grabbed the player: controls off, weapons lowered, view locked. The holder moves them.
+    public void BeginHold()
+    {
+        IsHeld = true;
+        SetControls(false);
+        if (look)
+        {
+            look.bobSuppressed = true;
+            look.lookLocked = true;
+        }
+    }
+
+    // Let go. If a knockdown (or death) started meanwhile, it carries on from here.
+    public void EndHold()
+    {
+        if (!IsHeld) return;
+        IsHeld = false;
+        if (phase != Phase.None) return;
+        if (look)
+        {
+            look.externalPosOffset = Vector3.zero;
+            look.externalRotOffset = Vector3.zero;
+            look.bobSuppressed = false;
+            look.lookLocked = false;
+        }
+        if (!dead) SetControls(true);
+    }
+
     // Clears the knockdown and hands control back (used on respawn).
     public void Revive()
     {
         dead = false;
+        IsHeld = false;
         phase = Phase.None;
         knockVel = Vector3.zero;
         verticalVel = 0f;
@@ -202,7 +233,7 @@ public class PlayerKnockdown : MonoBehaviour
 
     void Update()
     {
-        if (phase == Phase.None) return;
+        if (phase == Phase.None || IsHeld) return;   // while held, the holder moves the player
 
         float dt = Time.deltaTime;
         phaseTime += dt;

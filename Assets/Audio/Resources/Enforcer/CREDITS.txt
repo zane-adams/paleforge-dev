@@ -1,0 +1,6 @@
+All sounds here are public domain (CC0 1.0), layered from real recordings. No credit is required, but thanks to:
+- Kenney (kenney.nl): "RPG Audio" boot footsteps, "Impact Sounds" heavy soft impacts
+- rubberduck (OpenGameArt): "80 CC0 creature SFX #2" (stomp), "100 CC0 SFX #2" (footsteps)
+- Ben Burnes / Abstraction (abstractionmusic.com): "Retail Therapy" (beefy thud)
+All collected in https://github.com/lavenderdotpet/CC0-Public-Domain-Sounds
+Each step: a slowed-down boot heel, a deep low thump for weight, and a little sole grit.

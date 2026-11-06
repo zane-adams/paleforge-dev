@@ -447,6 +447,14 @@ public class ZombieBody : MonoBehaviour
         }
     }
 
+    // Holds the ragdoll exactly where it is (kinematic), so the whole body can be moved by hand.
+    public void Freeze()
+    {
+        if (!IsRagdoll) return;
+        IsFrozen = true;
+        foreach (Part p in order) if (p.rb) { p.rb.linearVelocity = Vector3.zero; p.rb.isKinematic = true; }
+    }
+
     public void Unfreeze()
     {
         if (!IsRagdoll || !IsFrozen) return;
@@ -502,6 +510,41 @@ public class ZombieBody : MonoBehaviour
             p.rb.AddTorque(axis * side * strength * (core ? 1f : 0.5f), ForceMode.VelocityChange);
             if (core) p.rb.AddForce(Vector3.up * strength * 0.2f, ForceMode.VelocityChange);
         }
+    }
+
+    // Sets the whole limp body flying at this velocity (thrown).
+    public void Launch(Vector3 velocity)
+    {
+        if (!IsRagdoll) return;
+        Unfreeze();
+        foreach (Part p in order)
+        {
+            if (!p.rb) continue;
+            p.rb.linearVelocity = velocity;
+            p.rb.angularVelocity = Random.insideUnitSphere * 3f;
+        }
+    }
+
+    // Calmer, steadier physics for a body hanging on a rope (no jitter in the joints).
+    public void SetHanging(bool on)
+    {
+        foreach (Part p in order)
+        {
+            if (!p.rb) continue;
+            p.rb.linearDamping = on ? 0.6f : 0f;
+            p.rb.angularDamping = on ? 3f : 0.05f;
+            p.rb.solverIterations = on ? 30 : Physics.defaultSolverIterations;
+            p.rb.solverVelocityIterations = on ? 12 : Physics.defaultSolverVelocityIterations;
+            p.rb.maxDepenetrationVelocity = on ? 1f : 10f;
+        }
+    }
+
+    // Every collider in the ragdoll (for ignoring collisions).
+    public List<Collider> AllColliders()
+    {
+        var list = new List<Collider>();
+        foreach (Part p in order) foreach (Collider c in p.colliders) if (c) list.Add(c);
+        return list;
     }
 
     public void Push(Vector3 velocityChange)

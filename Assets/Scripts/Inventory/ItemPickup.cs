@@ -9,6 +9,7 @@ using UnityEngine;
 //   Document: a note or logbook. Opens the reading screen and goes in the inventory's Files tab.
 //             Write the text in Document Text. *Words between stars* show in yellow. A line with --- starts a new page.
 //   Map: shown on the examine screen, then the whole area shows on the map (M).
+//   Health Spray: goes in the inventory. Use it there to heal (it's used up).
 public class ItemPickup : Interactable
 {
     [Header("Item")]
@@ -22,8 +23,18 @@ public class ItemPickup : Interactable
     public int ammoAmount = 15;
     [Tooltip("For the knife: how much wear it can take before it breaks.")]
     public float knifeDurability = 100f;
+    [Tooltip("For the health spray: how much health it restores (100 = all of it).")]
+    public float healAmount = 100f;
     [Tooltip("Show the up-close examine screen when picked up. Off: it just goes in the inventory with a short message (handy for ammo).")]
     public bool showExamineScreen = true;
+    [Tooltip("Only show the examine screen the first time this kind of item is picked up. After that it goes straight in with a short message.")]
+    public bool examineFirstTimeOnly = true;
+
+    // Items picked up so far this play session (kind + name), for Examine First Time Only.
+    private static readonly System.Collections.Generic.HashSet<string> seen = new System.Collections.Generic.HashSet<string>();
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetSeen() => seen.Clear();
 
     [Header("Document (Kind = Document)")]
     [Tooltip("The text. *Words between stars* show in yellow. A line with just --- starts a new page.")]
@@ -116,6 +127,10 @@ public class ItemPickup : Interactable
             case InventoryItem.Kind.Document:
                 name = "Guard's Logbook";
                 desc = "";
+                break;
+            case InventoryItem.Kind.HealthSpray:
+                name = "First Aid Spray";
+                desc = "A can of disinfectant and clotting agent from the infirmary. Sprayed over a wound, it stops the bleeding and numbs the pain. Fully restores health.";
                 break;
             default:
                 name = "Item";
@@ -305,7 +320,8 @@ Spare fuses are locked in the *storage room*.";
             viewRotation = viewRotation,
             count = (kind == InventoryItem.Kind.PistolAmmo || kind == InventoryItem.Kind.ShotgunAmmo) ? Mathf.Max(1, ammoAmount) : 0,
             maxDurability = kind == InventoryItem.Kind.Knife ? Mathf.Max(1f, knifeDurability) : 0f,
-            durability = kind == InventoryItem.Kind.Knife ? Mathf.Max(1f, knifeDurability) : 0f
+            durability = kind == InventoryItem.Kind.Knife ? Mathf.Max(1f, knifeDurability) : 0f,
+            healAmount = kind == InventoryItem.Kind.HealthSpray ? Mathf.Max(1f, healAmount) : 0f
         };
         try
         {
@@ -323,8 +339,11 @@ Spare fuses are locked in the *storage room*.";
         foreach (Renderer r in GetComponentsInChildren<Renderer>()) r.enabled = false;
         foreach (Collider c in GetComponentsInChildren<Collider>()) c.enabled = false;
 
-        // quick pickup (ammo): straight into the inventory with a short message
-        if (!showExamineScreen)
+        // seen one of these before? then no need to look it over again
+        bool firstTime = seen.Add(kind + ":" + itemName);
+
+        // quick pickup (ammo, or something already seen): straight into the inventory with a short message
+        if (!showExamineScreen || (examineFirstTimeOnly && !firstTime))
         {
             HintToast.Show(ItemActions.PickupHint(item, false), hintTime * 0.6f);
             Destroy(gameObject);
