@@ -7,7 +7,7 @@ using UnityEngine.InputSystem;
 public class InventoryItem
 {
     // new kinds go on the end (the Inspector saves kinds as numbers)
-    public enum Kind { Item, Flashlight, Pistol, Shotgun, PistolAmmo, ShotgunAmmo, Knife, Map, Document }
+    public enum Kind { Item, Flashlight, Pistol, Shotgun, PistolAmmo, ShotgunAmmo, Knife, Map, Document, HealthSpray }
 
     public string id;
     public string displayName;
@@ -21,6 +21,9 @@ public class InventoryItem
     [Tooltip("For things that wear out (the knife): current and full condition.")]
     public float durability, maxDurability;
     public bool HasDurability => maxDurability > 0f;
+    [Tooltip("For healing items: how much health it gives back.")]
+    public float healAmount;
+    public bool IsHealing => kind == Kind.HealthSpray;
     public float Condition => HasDurability ? Mathf.Clamp01(durability / maxDurability) : 1f;
 
     [NonSerialized] public GameObject model;   // a hidden copy of how it looks
@@ -98,6 +101,7 @@ public static class ItemActions
         string key = EquipKey(item.kind);
         string name = item.displayName.ToLowerInvariant();
         if (item.IsAmmo) return "Picked up " + item.displayName + " (" + item.count + " " + InventoryItem.AmmoWord(item.kind) + ")";
+        if (item.IsHealing) return item.displayName + " added. Use it from your items (" + InputHints.K("Tab", InputHints.Btn.Create) + ") when you're hurt.";
         if (key == null) return item.displayName + " added. Press " + InputHints.K("Tab", InputHints.Btn.Create) + " to see your items.";
         if (item.kind == InventoryItem.Kind.Flashlight)
             return equipped ? "Press " + key + " to turn the flashlight on and off" : "Press " + key + " to take out the flashlight";

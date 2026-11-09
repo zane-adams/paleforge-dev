@@ -476,6 +476,9 @@ public class Pistol : MonoBehaviour
         if (reloading || Time.time < nextFireTime) return;
         nextFireTime = Time.time + fireInterval;
 
+        // a round in the mag but none in the chamber (e.g. a reload got cut off): rack it instead of clicking
+        if (!chambered && magAmmo > 0) { RackSlide(); return; }
+
         if (!chambered)
         {
             Play(mechSource, dryFireSound ? dryFireSound : GunAudio.DryFire, 0.7f);
@@ -540,7 +543,8 @@ public class Pistol : MonoBehaviour
         if (rb && !rb.isKinematic) rb.AddForceAtPosition(dir * impactForce, hit.point, ForceMode.Impulse);
 
         bool creature = hit.collider.GetComponentInParent<CreatureAI>() != null
-                     || hit.collider.GetComponentInParent<ZombieAI>() != null;
+                     || hit.collider.GetComponentInParent<ZombieAI>() != null
+                     || hit.collider.GetComponentInParent<BossAI>() != null || hit.collider.GetComponentInParent<ShedTentacle>() != null;
         bool breakable = hit.collider.GetComponentInParent<BreakableWall>() != null; // holes would float once it shatters
         SpawnImpactParticles(hit.point, hit.normal, creature);
         if (!creature && !breakable) SpawnBulletHole(hit);
@@ -559,7 +563,10 @@ public class Pistol : MonoBehaviour
 
     void TryReload()
     {
-        if (reloading || magAmmo >= Capacity) return;
+        if (reloading) return;
+        // full mag but the slide is locked back: just rack a round in
+        if (!chambered && magAmmo > 0 && magAmmo >= Capacity) { RackSlide(); return; }
+        if (magAmmo >= Capacity) return;
 
         if (reserve <= 0)
         {
@@ -579,6 +586,32 @@ public class Pistol : MonoBehaviour
         if (!reloading) return;
         reloading = false;
         if (magazine) magazine.gameObject.SetActive(true);
+
+        // cut off after the new mag went in but before the slide was released: finish chambering,
+        // so the gun is never left with a full mag and the slide stuck back
+        if (emptyReload && magSeated && !slideReleased && magAmmo > 0)
+        {
+            slideReleased = true;
+            magAmmo--;
+            chambered = true;
+            AmmoChanged?.Invoke();
+        }
+    }
+
+    // Pull the slide and let it go: feeds a round from the mag into the chamber.
+    void RackSlide()
+    {
+        if (chambered || magAmmo <= 0) return;
+        magAmmo--;
+        chambered = true;
+        Play(mechSource, slideSound ? slideSound : GunAudio.Slide, 0.9f);
+        slidePos = slideLockDistance;
+        slideHold = 0.08f;
+        kickPosVel += new Vector3(0f, 0f, 0.35f);
+        kickRotVel += new Vector3(30f, 0f, -20f);
+        nextFireTime = Time.time + 0.35f;
+        showAmmoTimer = 2f;
+        AmmoChanged?.Invoke();
     }
 
     // Timeline in base seconds. Tactical: 1.45. Empty (adds a slide rack): 1.8.

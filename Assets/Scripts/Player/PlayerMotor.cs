@@ -215,6 +215,8 @@ public class PlayerMotor : MonoBehaviour
             if (!h.collider || h.collider.transform.IsChildOf(transform)) continue;
             if (h.distance <= 0f) continue;
             if (h.collider.GetComponentInParent<Door>()) continue;  // doors get pushed open, not stopped at
+            if (h.rigidbody && !h.rigidbody.isKinematic) continue;   // loose physics objects (rubble, debris) aren't walls
+            if (IsHangingBody(h.collider)) continue;                 // you brush past zombies hanging from the ceiling
             if (Mathf.Abs(h.normal.y) > 0.5f) continue;              // floors and ramps aren't walls
             Vector3 nrm = new Vector3(h.normal.x, 0f, h.normal.z).normalized;
             if (Vector3.Dot(-dir, nrm) >= cosStop) return true;
@@ -247,6 +249,12 @@ public class PlayerMotor : MonoBehaviour
     }
 
     // Sweeps a sphere up from the top of the current capsule to full standing height.
+    static bool IsHangingBody(Collider c)
+    {
+        HangingZombie hz = c ? c.GetComponentInParent<HangingZombie>() : null;
+        return hz && hz.IsHanging;
+    }
+
     private bool CanStand()
     {
         float radius = controller.radius * 0.95f;
@@ -260,8 +268,9 @@ public class PlayerMotor : MonoBehaviour
 
         for (int i = 0; i < count; i++)
         {
-            // ignore the player's own colliders
+            // ignore the player's own colliders, and hanging bodies (they swing out of the way)
             if (ceilingHits[i].collider.transform.IsChildOf(transform)) continue;
+            if (IsHangingBody(ceilingHits[i].collider)) continue;
             return false;
         }
         return true;

@@ -29,6 +29,8 @@ public class Inventory : MonoBehaviour
     public AudioClip useSound;
     [Tooltip("Played when you can't use something.")]
     public AudioClip denySound;
+    [Tooltip("Played when a health spray is used. Empty = a built-in spray hiss.")]
+    public AudioClip healSound;
     [Range(0f, 1f)] public float volume = 0.8f;
 
     [Tooltip("Optional font for the menu text (empty = Unity's default).")]
@@ -218,7 +220,7 @@ public class Inventory : MonoBehaviour
     // The recipes are set on an Item Combos component in the scene.
 
     private InventoryItem combineFirst;
-    public bool CombineMode => combineFirst != null;
+    public bool CombineMode => combineFirst != null && items.Contains(combineFirst);
 
     void StartCombine(InventoryItem item)
     {
@@ -337,7 +339,7 @@ public class Inventory : MonoBehaviour
     void Update()
     {
         // safety net: the game says a menu is open but none is, so unpause and carry on
-        if (!IsOpen && !busy && !ExamineView.IsBusy && !DocumentView.IsBusy && !DoorLockView.IsBusy && !YellowGrowth.IsBusy && !FuseBox.IsBusy && GameMenu.Open)
+        if (!IsOpen && !busy && !ExamineView.IsBusy && !DocumentView.IsBusy && !DoorLockView.IsBusy && !YellowGrowth.IsBusy && !FuseBox.IsBusy && !SteamValve.IsBusy && GameMenu.Open)
         {
             stuckTimer += Time.unscaledDeltaTime;
             if (stuckTimer > 0.5f)
@@ -483,6 +485,8 @@ public class Inventory : MonoBehaviour
         backdrop.texture = blur;
 
         IsOpen = true;
+        combineFirst = null;   // never open part-way through combining
+        statusTimer = 0f;
         selected = Mathf.Clamp(selected, 0, slots - 1);
         // a stick that's already pushed (from walking) doesn't move the cursor until it's let go
         stickDir = Gamepad.current != null ? StickDirection(Gamepad.current) : Vector2Int.zero;
@@ -654,6 +658,20 @@ public class Inventory : MonoBehaviour
                 ShowStatus(ItemActions.IsEquipped(item.kind, gameObject)
                     ? item.displayName + " equipped. Press " + key + " to put it away."
                     : item.displayName + " put away. Press " + key + " to take it out.");
+                break;
+            case InventoryItem.Kind.HealthSpray:
+                if (!health || health.IsDead) { Play(denySound); break; }
+                if (health.Current >= health.maxHealth - 0.01f)
+                {
+                    Play(denySound);
+                    ShowStatus("You don't need that right now.");
+                    break;
+                }
+                health.Heal(item.healAmount > 0f ? item.healAmount : health.maxHealth);
+                AudioClip spray = healSound ? healSound : Resources.Load<AudioClip>("Valve/steam_stop");   // an aerosol-style hiss
+                Play(spray);
+                Remove(item);
+                ShowStatus("Used the " + item.displayName + ".");
                 break;
             default:
                 Play(denySound);
