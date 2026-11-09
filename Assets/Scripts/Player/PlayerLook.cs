@@ -223,6 +223,9 @@ public class PlayerLook : MonoBehaviour
     }
 
     // Instantly face a direction with no smoothing (used on respawn).
+    public float Yaw => yaw;
+    public float Pitch => pitch;
+
     public void SnapRotation(float newYaw, float newPitch = 0f)
     {
         yaw = targetYaw = newYaw;

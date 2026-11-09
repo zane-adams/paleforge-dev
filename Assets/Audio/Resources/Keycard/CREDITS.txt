@@ -1,0 +1,8 @@
+Keycard reader sounds (all CC0 / public domain), from the CC0-Public-Domain-Sounds collection
+https://github.com/lavenderdotpet/CC0-Public-Domain-Sounds
+
+keycard_accept: "50 CC0 sci-fi SFX" beep_01
+keycard_deny: "50 CC0 retro synth SFX" synth_beep_02
+(the card swipe uses Elevator/elevator_button, the door uses the elevator door sounds)
+
+Converted to mono, trimmed and loudness matched. No attribution required.

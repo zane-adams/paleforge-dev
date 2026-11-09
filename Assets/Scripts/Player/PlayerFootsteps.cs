@@ -97,6 +97,13 @@ public class PlayerFootsteps : MonoBehaviour
 
     void Step(float loudness)
     {
+        // in shallow water: a splash (a little ahead, so you can see it), and the dry step goes quiet
+        Vector3 feet = transform.position;
+        if (controller) feet.y = controller.bounds.min.y;
+        bool wet = ShallowWater.FootDown(feet + transform.forward * 0.3f, 0.55f * Mathf.Clamp(loudness, 0.6f, 1.4f),
+                                         Mathf.Clamp01(0.6f * loudness), true);
+        if (wet) loudness *= 0.25f;
+
         AudioClip[] set = clips[Surface()];
         if (set.Length == 0) set = clips[FootstepSurface.Kind.Concrete];
         if (set.Length == 0) return;

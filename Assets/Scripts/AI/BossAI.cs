@@ -519,6 +519,8 @@ public class BossAI : MonoBehaviour, IShootable
     private Coroutine musicFade;
 
     public int Phase => phase;
+    public Vector3 BallCenter => ballCenter;   // phase 2: middle of the tentacle ball
+    public float BallRadiusNow => radiusNow;
     public float Health => phase == 1 ? hp1 : phase == 2 ? hp2 : 0f;
     public float MaxHealth => phase == 1 ? phase1Health : phase2Health;
     private Vector3 stompTarget;
@@ -606,17 +608,30 @@ public class BossAI : MonoBehaviour, IShootable
     }
 
     // Player died and respawned: swap himself for the fresh copy, so the fight starts over from phase 1.
+    // Set by BossArenaIntro: after a death the fresh copy waits (switched off) for the intro to play again.
+    [System.NonSerialized] public BossArenaIntro introOwner;
+
     void RestartFight()
     {
         if (!spare || resetting) return;
+        if (phase >= 3) return;   // already beaten: he stays dead
         resetting = true;
         StopAllCoroutines();
         heldZombie = null;
         holding = null;
         if (meal) meal = null;
         Transform t = spare.transform;
-        t.SetParent(transform.parent, false);   // same place he started
-        spare.SetActive(true);
+        if (introOwner)
+        {
+            spare.SetActive(false);                 // waits for the intro
+            t.SetParent(transform.parent, false);   // same place he started
+            introOwner.BossReplaced(spare.GetComponent<BossAI>());
+        }
+        else
+        {
+            t.SetParent(transform.parent, false);   // same place he started
+            spare.SetActive(true);
+        }
         spare = null;
         Destroy(gameObject);
     }
@@ -689,11 +704,14 @@ public class BossAI : MonoBehaviour, IShootable
         BuildIchor();
         musicA = MusicSource();
         musicB = MusicSource();
-        if (musicOnStart) StartMusic();
+        if (musicOnStart && !introHold) StartMusic();   // an intro starts the music when he lands
         hp1 = phase1Health;
+        // the fight starts: remember what the player is carrying, so a death puts them back to this
+        if (Inventory.Instance && !Inventory.Instance.HasCheckpoint) Inventory.Instance.SaveCheckpoint();
         gameObject.AddComponent<BossHealthBar>().boss = this;
         hungryAt = Time.time + Random.Range(hungerTime.x, hungerTime.y);
         hp2 = phase2Health;
+        if (dropOnDeath && dropOnDeath.activeSelf) dropOnDeath.SetActive(false);   // hidden until he drops it
         attackTimer = Random.Range(timeBetweenAttacks.x, timeBetweenAttacks.y);
         switchTimer = Random.Range(switchDirectionTime.x, switchDirectionTime.y);
         strafe = Random.value < 0.5f ? -1f : 1f;
@@ -725,8 +743,80 @@ public class BossAI : MonoBehaviour, IShootable
     // Every frame
     // =====================================================================
 
+    [Header("Drop")]
+    [Tooltip("Optional. An item (switched off in the scene) that appears by his body when he dies, e.g. the keycard.")]
+    public GameObject dropOnDeath;
+
+    [Tooltip("How far the drop item is spat out from his body, towards you (metres).")]
+    public float dropSpitDistance = 2.5f;
+
+    private bool dropped;
+
+    void DropItem()
+    {
+        if (!dropOnDeath || dropped) return;
+        dropped = true;
+        StartCoroutine(SpitItem());
+    }
+
+    // Once he's deflated, the item bursts out of his chest in an arc and lands in front of you.
+    IEnumerator SpitItem()
+    {
+        yield return new WaitForSeconds(0.7f);   // the body settles first
+        Transform from = chestBone ? chestBone : spineBone ? spineBone : (animator && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Hips) : null);
+        Vector3 start = from ? from.position : transform.position + Vector3.up;
+
+        Vector3 toward = player ? player.position - start : transform.forward;
+        toward.y = 0f;
+        float playerDist = toward.magnitude;
+        toward = toward.sqrMagnitude > 0.01f ? toward.normalized : transform.forward;
+        float dist = Mathf.Max(1f, Mathf.Min(dropSpitDistance, playerDist - 1.2f));   // never right on top of you
+        Vector3 land = new Vector3(start.x, 0f, start.z) + toward * dist;
+        float floorY = GroundY(new Vector3(land.x, start.y + 2f, land.z), transform.position.y);
+        ShallowWater water = ShallowWater.At(new Vector3(land.x, floorY, land.z), 1f);
+        land.y = water ? water.SurfaceY + 0.01f : floorY + 0.02f;   // floats on the water, so you can see it
+
+        // burst out of him
+        Splash(start, toward + Vector3.up, 35);
+        PlayAt(null, "Growth/growth_burst", 0, start, 0.9f, 1.3f);
+
+        Transform t = dropOnDeath.transform;
+        Quaternion rest = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f) * t.rotation;   // lies the way you placed it, turned a bit
+        Vector3 spinAxis = Vector3.Cross(Vector3.up, toward);
+        t.position = start;
+        dropOnDeath.SetActive(true);
+
+        const float flight = 0.9f;
+        float apex = 1.3f;
+        for (float k = 0f; k < 1f; )
+        {
+            k = Mathf.Min(1f, k + Time.deltaTime / flight);
+            t.position = Vector3.Lerp(start, land, k) + Vector3.up * (4f * apex * k * (1f - k));
+            t.rotation = Quaternion.AngleAxis(720f * k, spinAxis) * rest;
+            yield return null;
+        }
+        t.SetPositionAndRotation(land, rest);
+
+        if (water) water.Splash(land, 0.5f, ShallowWater.Kind.Small, 0.9f, false);
+        PlayAt(null, "Growth/gib_land_", 6, land, 0.6f, 1.4f);
+
+    }
+
+    // Held still with no AI while an intro plays (BossArenaIntro). Not saved, so the respawn copy fights straight away.
+    [System.NonSerialized] public bool introHold;
+
+    // The intro is over: roar, start the music, and fight.
+    public void BeginFight()
+    {
+        introHold = false;
+        if (musicOnStart) StartMusic();
+        Trigger(RoarId);
+        attackTimer = Mathf.Max(attackTimer, 2.5f);
+    }
+
     void Update()
     {
+        if (introHold) return;
         if (!player || !agent.isOnNavMesh) return;
         float dt = Time.deltaTime;
         stateTime += dt;
@@ -3430,6 +3520,7 @@ public class BossAI : MonoBehaviour, IShootable
         if (hp2 <= 0f)
         {
             phase = 3;
+            if (Inventory.Instance) Inventory.Instance.ClearCheckpoint();   // he's beaten: deaths no longer take items away
             stateTime = 0f;
             agent.isStopped = true;
             agent.velocity = Vector3.zero;
@@ -3499,6 +3590,7 @@ public class BossAI : MonoBehaviour, IShootable
     void Ragdoll()
     {
         phase = 4;
+        DropItem();
         limp = false;
         if (tentacles)
         {

@@ -41,6 +41,8 @@ public class EnforcerFootsteps : MonoBehaviour
     protected virtual string SoundFolder => "Enforcer";
     // true = no steps right now (e.g. a zombie that's dead)
     protected virtual bool Silent() => false;
+    // how big the splash is when stepping in shallow water
+    protected virtual float SplashSize => 1.3f;
     private AudioSource source;
     private AudioLowPassFilter muffle;
     private AudioReverbFilter reverb;
@@ -124,7 +126,7 @@ public class EnforcerFootsteps : MonoBehaviour
 
         if (!moving) { travelled = 0f; return; }
         travelled += d.magnitude;
-        if (travelled >= strideLength * Mathf.Max(0.5f, transform.lossyScale.y)) { travelled = 0f; Step(); }
+        if (travelled >= strideLength * Mathf.Max(0.5f, transform.lossyScale.y)) { travelled = 0f; Step(transform.position); }
     }
 
     // A step lands when a foot stops coming down near the lowest it gets.
@@ -137,14 +139,18 @@ public class EnforcerFootsteps : MonoBehaviour
         if (falling && !goingDown && moving && cool <= 0f && h < low + 0.06f * scale)
         {
             cool = 0.3f;
-            Step();
+            Step(foot.position);
         }
         falling = goingDown;
         prev = h;
     }
 
-    void Step()
+    void Step(Vector3 at)
     {
+        // shallow water: a splash you can see from anywhere, and the dry step goes quieter
+        float scale = Mathf.Max(0.5f, transform.lossyScale.y);
+        float dry = ShallowWater.FootDown(at, SplashSize * scale, Mathf.Clamp01(volume * 1.1f), false) ? 0.3f : 1f;
+
         if (!listener || !listener.isActiveAndEnabled) listener = FindFirstObjectByType<AudioListener>();
         if (listener && Vector3.Distance(listener.transform.position, transform.position) > hearingDistance) return;   // too far to hear
 
@@ -158,7 +164,7 @@ public class EnforcerFootsteps : MonoBehaviour
         if (c == lastClip && steps.Length > 1) c = steps[(System.Array.IndexOf(steps, c) + 1) % steps.Length];
         lastClip = c;
         source.pitch = Random.Range(pitch.x, Mathf.Max(pitch.x, pitch.y));
-        source.PlayOneShot(c, volume * loud * Mathf.Clamp(0.85f + speed * 0.1f, 0.85f, 1.15f));
+        source.PlayOneShot(c, volume * loud * dry * Mathf.Clamp(0.85f + speed * 0.1f, 0.85f, 1.15f));
     }
 
     // How many solid things (walls, closed doors) are between the Enforcer's chest and the listener. Up to 3.

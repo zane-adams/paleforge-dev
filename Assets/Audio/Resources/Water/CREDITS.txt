@@ -1,0 +1,7 @@
+Water sounds (all CC0 / public domain), from the CC0-Public-Domain-Sounds collection
+https://github.com/lavenderdotpet/CC0-Public-Domain-Sounds
+
+water_step_01-10, water_big_01-05, water_drip_01-03: "40 CC0 water / splash / slime SFX" (splash_*, bubble_*)
+water_step_11-12, water_plop_01-02: "100 CC0 SFX" (splash_01-02, plop_01-02)
+
+Converted to mono, trimmed and loudness matched. No attribution required.

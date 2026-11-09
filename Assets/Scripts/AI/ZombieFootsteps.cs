@@ -34,4 +34,5 @@ public class ZombieFootsteps : EnforcerFootsteps
     }
 
     protected override bool Silent() => ai && ai.IsDead;
+    protected override float SplashSize => 0.8f;
 }
