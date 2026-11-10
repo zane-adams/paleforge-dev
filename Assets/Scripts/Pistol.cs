@@ -158,6 +158,16 @@ public class Pistol : MonoBehaviour
     // ---------------- Public state ----------------
 
     public int LoadedAmmo => magAmmo + (chambered ? 1 : 0);
+
+    // Sets how many rounds are in the gun (used when a checkpoint is restored).
+    public void SetLoaded(int rounds)
+    {
+        CancelReload();
+        rounds = Mathf.Clamp(rounds, 0, magazineSize + 1);
+        chambered = rounds > 0;
+        magAmmo = Mathf.Max(0, rounds - 1);
+        AmmoChanged?.Invoke();
+    }
     public int ReserveAmmo => reserve;
     public bool IsReloading => reloading;
     public bool IsAiming => adsT > 0.5f;
@@ -536,6 +546,7 @@ public class Pistol : MonoBehaviour
 
     void HandleHit(RaycastHit hit, Vector3 dir)
     {
+        ShallowWater.BulletHit(hit.point, dir);   // went in under shallow water: a little spout
         IShootable shootable = hit.collider.GetComponentInParent<IShootable>();
         if (shootable != null) shootable.OnShot(hit, dir, damage);
 

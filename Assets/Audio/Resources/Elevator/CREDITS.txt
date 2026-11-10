@@ -1,0 +1,11 @@
+Elevator sounds (all CC0 / public domain), from the CC0-Public-Domain-Sounds collection
+https://github.com/lavenderdotpet/CC0-Public-Domain-Sounds
+
+elevator_motor_loop: "100 CC0 SFX 2" sfx100v2_loop_machine_04 (low-passed)
+elevator_start: "100 CC0 wood/metal SFX" metal_slam_01
+elevator_stop: "100 CC0 wood/metal SFX" metal_close_01
+elevator_ding: "100 CC0 SFX" bell_02
+elevator_door_open / close: "100 CC0 SFX" door_01 / door_02 (trimmed)
+elevator_button: "100 CC0 SFX" switch_01
+
+Converted to mono, trimmed and loudness matched. No attribution required.

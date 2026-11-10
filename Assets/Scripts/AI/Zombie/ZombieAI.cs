@@ -253,6 +253,7 @@ public class ZombieAI : MonoBehaviour
     private float idleVariant, idleTarget, nextIdleChange;
     private int revives;
     private bool canRevive;
+    private bool freeGetUp;   // getting up without having been killed (woken off a rope, knocked over): not a revive
     private float reviveAt, nextTwitch;
     private int rollAttempts;
     private float ragdollAt, deathTimer;
@@ -1322,6 +1323,7 @@ public class ZombieAI : MonoBehaviour
         Stop();
         Play(deathSounds, 1f);
 
+        freeGetUp = false;
         canRevive = !headDestroyed && revives < maxRevives && Random.value < reviveChance;
         deathTimer = 0f;
         body.ResetVelocityTracking();
@@ -1431,8 +1433,12 @@ public class ZombieAI : MonoBehaviour
         bool inGetUp = InState("GetUp", out float t);
         if ((stateTimer > 0.5f && !inGetUp && !body.IsBlending) || (inGetUp && t >= 0.97f) || stateTimer > 8f)
         {
-            revives++;
-            health = maxHealth * reviveHealth;
+            if (freeGetUp) freeGetUp = false;   // wasn't dead: keeps its health and its revive
+            else
+            {
+                revives++;
+                health = maxHealth * reviveHealth;
+            }
             for (int i = 0; i < limbDamage.Length; i++) limbDamage[i] = 0f;
 
             agent.enabled = true;
@@ -1453,6 +1459,12 @@ public class ZombieAI : MonoBehaviour
 
     public static void ResetAll()
     {
+        // gore lying around (chunks, cut-off limbs) is cleared away
+        ZombieGore.ClearAll();
+        // any body whose brain got switched off (and isn't out cold on a rope) is switched back on, so it resets too
+        foreach (ZombieAI z in FindObjectsByType<ZombieAI>(FindObjectsSortMode.None))
+            if (z && !z.enabled && !z.GetComponent<HangingZombie>()) z.enabled = true;
+
         // bodies the boss ate come back
         foreach (ZombieAI z in Consumed.ToArray()) if (z) z.gameObject.SetActive(true);
         Consumed.Clear();
@@ -1469,6 +1481,7 @@ public class ZombieAI : MonoBehaviour
         body.RestoreAll();
         headDestroyed = false;
         canRevive = false;
+        freeGetUp = false;
         revives = 0;
         health = maxHealth;
         persistent = false;
@@ -1529,7 +1542,7 @@ public class ZombieAI : MonoBehaviour
         Stop();
         if (agent.enabled) agent.enabled = false;
         SetState(State.Dead);
-        if (!wasDying) canRevive = !headDestroyed && !eaten;   // a dying one keeps whatever it had
+        if (!wasDying) { canRevive = !headDestroyed && !eaten; freeGetUp = canRevive; }   // a dying one keeps whatever it had
         reviveAt = Time.time + (wasDying ? Random.Range(reviveDelayMin, reviveDelayMax) : Random.Range(1.5f, 3f));
         rollAttempts = 0;
         if (body.IsRagdoll) body.Unfreeze();
@@ -1621,6 +1634,7 @@ public class ZombieAI : MonoBehaviour
         if (headDestroyed) return;
         hanging = false;
         canRevive = true;
+        freeGetUp = true;   // waking up isn't coming back from the dead
         health = maxHealth;
         rollAttempts = 0;
         reviveAt = Time.time + Mathf.Max(0f, delay);

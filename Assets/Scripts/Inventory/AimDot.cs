@@ -51,7 +51,7 @@ public class AimDot : MonoBehaviour
     void Update()
     {
         ItemPickup item = ItemPickup.Focused;
-        bool show = !GameMenu.Open && ((item && item.LookedAtDirectly()) || Door.LockLookedAt || YellowGrowth.LookedAt || FuseBox.LookedAt || SteamValve.LookedAt);
+        bool show = !GameMenu.Open && ((item && item.LookedAtDirectly()) || Door.LockLookedAt || YellowGrowth.LookedAt || FuseBox.LookedAt || SteamValve.LookedAt || ElevatorButton.LookedAt || KeycardReader.LookedAt);
         group.alpha = Mathf.MoveTowards(group.alpha, show ? 1f : 0f, Time.unscaledDeltaTime * fadeSpeed);
     }
 

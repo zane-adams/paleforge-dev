@@ -323,6 +323,74 @@ public class Inventory : MonoBehaviour
         return null;
     }
 
+    // ---------------- checkpoint: what you carried when the boss fight started ----------------
+
+    class SavedItem { public InventoryItem item; public int count; public float durability; public GameObject model; }
+    private List<SavedItem> checkpoint;
+    private int savedPistol = -1, savedShotgun = -1;
+    public bool HasCheckpoint => checkpoint != null;
+
+    public void SaveCheckpoint()
+    {
+        ClearCheckpoint();
+        checkpoint = new List<SavedItem>();
+        foreach (InventoryItem i in items)
+        {
+            GameObject copy = null;
+            if (i.model)
+            {
+                copy = Instantiate(i.model, modelStore);   // in case the item gets used up (its model is destroyed then)
+                copy.name = i.model.name;
+            }
+            checkpoint.Add(new SavedItem { item = i, count = i.count, durability = i.durability, model = copy });
+        }
+        Pistol pistol = FindFirstObjectByType<Pistol>(FindObjectsInactive.Include);
+        Shotgun shotgun = FindFirstObjectByType<Shotgun>(FindObjectsInactive.Include);
+        savedPistol = pistol ? pistol.LoadedAmmo : -1;
+        savedShotgun = shotgun ? shotgun.LoadedAmmo : -1;
+    }
+
+    public void ClearCheckpoint()
+    {
+        if (checkpoint != null)
+            foreach (SavedItem s in checkpoint) if (s.model) Destroy(s.model);
+        checkpoint = null;
+    }
+
+    // Back to exactly what you had at the checkpoint: things picked up since are gone, things used up come back.
+    public void RestoreCheckpoint()
+    {
+        if (checkpoint == null) return;
+        var keep = new HashSet<InventoryItem>();
+        foreach (SavedItem s in checkpoint) keep.Add(s.item);
+
+        foreach (InventoryItem i in items.ToArray())
+        {
+            if (keep.Contains(i)) continue;
+            if (i.CanEquip && ItemActions.IsEquipped(i.kind, gameObject)) ItemActions.SetEquipped(i.kind, gameObject, false);
+            if (i.model) Destroy(i.model);
+        }
+        items.Clear();
+
+        foreach (SavedItem s in checkpoint)
+        {
+            s.item.count = s.count;
+            s.item.durability = s.durability;
+            if (!s.item.model && s.model)
+            {
+                s.item.model = Instantiate(s.model, modelStore);
+                s.item.model.name = s.model.name;
+            }
+            items.Add(s.item);
+        }
+
+        Pistol pistol = FindFirstObjectByType<Pistol>(FindObjectsInactive.Include);
+        Shotgun shotgun = FindFirstObjectByType<Shotgun>(FindObjectsInactive.Include);
+        if (pistol && savedPistol >= 0) pistol.SetLoaded(savedPistol);
+        if (shotgun && savedShotgun >= 0) shotgun.SetLoaded(savedShotgun);
+        Changed?.Invoke();
+    }
+
     public void Remove(InventoryItem item)
     {
         if (!items.Remove(item)) return;
@@ -339,7 +407,7 @@ public class Inventory : MonoBehaviour
     void Update()
     {
         // safety net: the game says a menu is open but none is, so unpause and carry on
-        if (!IsOpen && !busy && !ExamineView.IsBusy && !DocumentView.IsBusy && !DoorLockView.IsBusy && !YellowGrowth.IsBusy && !FuseBox.IsBusy && !SteamValve.IsBusy && GameMenu.Open)
+        if (!IsOpen && !busy && !ExamineView.IsBusy && !DocumentView.IsBusy && !DoorLockView.IsBusy && !YellowGrowth.IsBusy && !FuseBox.IsBusy && !SteamValve.IsBusy && !KeycardReader.IsBusy && GameMenu.Open)
         {
             stuckTimer += Time.unscaledDeltaTime;
             if (stuckTimer > 0.5f)

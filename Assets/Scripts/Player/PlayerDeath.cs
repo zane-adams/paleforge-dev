@@ -78,6 +78,12 @@ public class PlayerDeath : MonoBehaviour
         startRotation = transform.rotation;
 
         BuildUI();
+        // the boss room's items reset on respawn
+        foreach (string n in new[] { "BossItems", "Boss Items", "bossitems" })
+        {
+            GameObject bi = GameObject.Find(n);
+            if (bi && !bi.GetComponent<ResetOnRespawn>()) bi.AddComponent<ResetOnRespawn>();
+        }
         if (health) health.Died += OnDied;
         else Debug.LogWarning("PlayerDeath: no PlayerHealth on this object.", this);
     }
@@ -182,6 +188,9 @@ public class PlayerDeath : MonoBehaviour
         if (resetDoors)
             foreach (Door door in FindObjectsByType<Door>(FindObjectsSortMode.None))
                 door.ResetClosed();
+
+        // back to the items you had when the boss fight started
+        if (Inventory.Instance && Inventory.Instance.HasCheckpoint) Inventory.Instance.RestoreCheckpoint();
 
         if (resetCreatures) Respawned?.Invoke();
 

@@ -146,6 +146,17 @@ public class Shotgun : MonoBehaviour
     // ---------------- Public state ----------------
 
     public int LoadedAmmo => tube + (chambered ? 1 : 0);
+
+    // Sets how many shells are in the gun (used when a checkpoint is restored).
+    public void SetLoaded(int shells)
+    {
+        CancelReload();
+        shells = Mathf.Clamp(shells, 0, tubeCapacity + 1);
+        chambered = shells > 0;
+        tube = Mathf.Max(0, shells - 1);
+        spentInChamber = false;
+        AmmoChanged?.Invoke();
+    }
     public int ReserveAmmo => reserve;
     public bool IsReloading => reloadPhase != ReloadPhase.None;
     public bool IsAiming => adsT > 0.5f;
@@ -535,6 +546,7 @@ public class Shotgun : MonoBehaviour
 
     void HandleHit(RaycastHit hit, Vector3 dir)
     {
+        ShallowWater.BulletHit(hit.point, dir);   // went in under shallow water: a little spout
         IShootable shootable = hit.collider.GetComponentInParent<IShootable>();
         if (shootable != null) shootable.OnShot(hit, dir, damagePerPellet);
 

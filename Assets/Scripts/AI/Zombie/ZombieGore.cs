@@ -16,6 +16,16 @@ public static class ZombieGore
 
     static readonly Color BloodColor = new Color(0.32f, 0.01f, 0.01f);
 
+    // Removes every chunk and cut-off limb lying around (player respawned).
+    public static void ClearAll()
+    {
+        while (gibs.Count > 0)
+        {
+            GameObject g = gibs.Dequeue();
+            if (g) Object.Destroy(g);
+        }
+    }
+
     // ---------------- Blood ----------------
 
     // A burst of blood droplets at 'point', thrown mostly along 'direction'.
