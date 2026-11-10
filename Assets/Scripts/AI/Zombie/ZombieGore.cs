@@ -13,6 +13,20 @@ public static class ZombieGore
     static Mesh[] chunkMeshes;
     static ParticleSystem blood;
     static readonly Queue<GameObject> gibs = new Queue<GameObject>();
+    static readonly List<(Collider col, float time)> recentLimbs = new List<(Collider col, float time)>();
+
+    // The player never bumps into gore (it would trip them up or let them stand on it).
+    static CharacterController playerController;
+    static void IgnorePlayer(Collider c)
+    {
+        if (!c) return;
+        if (!playerController)
+        {
+            GameObject p = GameObject.FindGameObjectWithTag("Player");
+            playerController = p ? p.GetComponentInChildren<CharacterController>() : null;
+        }
+        if (playerController) Physics.IgnoreCollision(c, playerController);
+    }
 
     static readonly Color BloodColor = new Color(0.32f, 0.01f, 0.01f);
 
@@ -167,10 +181,12 @@ public static class ZombieGore
 
         BoxCollider box = g.AddComponent<BoxCollider>();
         box.size = Vector3.one * 0.9f;
+        IgnorePlayer(box);   // and through flesh chunks
         Rigidbody rb = g.AddComponent<Rigidbody>();
         rb.mass = 0.15f;
         rb.linearDamping = 0.2f;
         rb.angularDamping = 1.5f;
+        rb.maxDepenetrationVelocity = 1.5f;   // spawned inside the body: eases out instead of being fired off
         rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
         g.AddComponent<ImpactClink>(); // bullets pass through it
         Track(g);
@@ -257,12 +273,37 @@ public static class ZombieGore
             BoneWeight[] weights = smr.sharedMesh.boneWeights;
             if (weights == null || weights.Length == 0) continue;
 
-            Mesh baked = new Mesh();
-            smr.BakeMesh(baked, true);
-            Vector3[] verts = baked.vertices;
-            Vector3[] norms = baked.normals;
+            // skin the mesh ourselves, straight into world space (bone matrices x bind poses), so the cut-off
+            // part lands exactly where it was on the body whatever scale or rotation the model was imported with
+            Mesh baked = smr.sharedMesh;
+            Vector3[] local = baked.vertices;
+            Vector3[] localN = baked.normals;
             Vector2[] uvs = baked.uv;
-            if (weights.Length != verts.Length) { Object.Destroy(baked); continue; }
+            Matrix4x4[] bind = baked.bindposes;
+            if (weights.Length != local.Length || bind.Length != bones.Length) continue;
+            var skin = new Matrix4x4[bones.Length];
+            for (int i = 0; i < bones.Length; i++)
+                skin[i] = (bones[i] ? bones[i].localToWorldMatrix : smr.transform.localToWorldMatrix) * bind[i];
+            Vector3[] verts = new Vector3[local.Length];
+            Vector3[] norms = new Vector3[localN.Length == local.Length ? local.Length : 0];
+            for (int v = 0; v < local.Length; v++)
+            {
+                BoneWeight w = weights[v];
+                Vector3 pos = skin[w.boneIndex0].MultiplyPoint3x4(local[v]) * w.weight0
+                            + skin[w.boneIndex1].MultiplyPoint3x4(local[v]) * w.weight1
+                            + skin[w.boneIndex2].MultiplyPoint3x4(local[v]) * w.weight2
+                            + skin[w.boneIndex3].MultiplyPoint3x4(local[v]) * w.weight3;
+                float total = w.weight0 + w.weight1 + w.weight2 + w.weight3;
+                verts[v] = total > 0.0001f ? pos / total : smr.transform.TransformPoint(local[v]);
+                if (norms.Length > 0)
+                {
+                    Vector3 n = skin[w.boneIndex0].MultiplyVector(localN[v]) * w.weight0
+                              + skin[w.boneIndex1].MultiplyVector(localN[v]) * w.weight1
+                              + skin[w.boneIndex2].MultiplyVector(localN[v]) * w.weight2
+                              + skin[w.boneIndex3].MultiplyVector(localN[v]) * w.weight3;
+                    norms[v] = n.sqrMagnitude > 0f ? n.normalized : Vector3.up;
+                }
+            }
 
             // a vertex belongs to the limb if most of its weight is on bones in the chain
             bool[] vIn = new bool[verts.Length];
@@ -304,7 +345,6 @@ public static class ZombieGore
                 subMats.Add(mats.Length > 0 ? mats[Mathf.Min(sub, mats.Length - 1)] : FleshMaterial());
             }
 
-            Object.Destroy(baked);
             if (subTris.Count == 0) continue;
 
             Mesh m = new Mesh { name = "Severed Limb" };
@@ -319,8 +359,7 @@ public static class ZombieGore
 
             if (!limb) limb = new GameObject("Severed Limb");
 
-            GameObject part = new GameObject(smr.name);
-            part.transform.SetPositionAndRotation(smr.transform.position, smr.transform.rotation);
+            GameObject part = new GameObject(smr.name);   // the mesh is already in world space
             part.transform.SetParent(limb.transform, true);
             part.AddComponent<MeshFilter>().sharedMesh = m;
             MeshRenderer mr = part.AddComponent<MeshRenderer>();
@@ -344,7 +383,21 @@ public static class ZombieGore
 
         BoxCollider box = limb.AddComponent<BoxCollider>();
         box.size = Vector3.Max(worldBounds.size * 0.85f, Vector3.one * 0.05f);
+
+        // it starts inside the body it came off (and the other limbs coming off with it): don't let the physics
+        // shove them apart at huge speed, which fired limbs off through the walls
+        ZombieAI owner = null;
+        foreach (SkinnedMeshRenderer smr in renderers) if (smr) { owner = smr.GetComponentInParent<ZombieAI>(); break; }
+        if (owner)
+            foreach (Collider c in owner.GetComponentsInChildren<Collider>(true))
+                if (c && c != box) Physics.IgnoreCollision(box, c);
+        recentLimbs.RemoveAll(x => !x.col || Time.time - x.time > 0.3f);
+        foreach (var other in recentLimbs) Physics.IgnoreCollision(box, other.col);
+        recentLimbs.Add((box, Time.time));
+        IgnorePlayer(box);   // you walk straight through cut-off limbs
+
         Rigidbody rb = limb.AddComponent<Rigidbody>();
+        rb.maxDepenetrationVelocity = 1.5f;
         rb.mass = 2.5f;
         rb.angularDamping = 0.8f;
         rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;

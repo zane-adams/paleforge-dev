@@ -165,8 +165,11 @@ public class PlayerDeath : MonoBehaviour
         SetAlpha(title, 0f);
 
         // move the player
-        Vector3 pos = respawnPoint ? respawnPoint.position : startPosition;
-        float yaw = (respawnPoint ? respawnPoint.rotation : startRotation).eulerAngles.y;
+        Transform rp = LaserHallway.ActiveRespawn;   // died in the laser hallway: its respawn point
+        if (!rp) rp = BossRespawn();                 // died in the boss fight: his respawn point, if he has one
+        if (!rp) rp = respawnPoint;
+        Vector3 pos = rp ? rp.position : startPosition;
+        float yaw = (rp ? rp.rotation : startRotation).eulerAngles.y;
 
         if (controller) controller.enabled = false; // CharacterController blocks teleporting while enabled
         transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
@@ -203,6 +206,16 @@ public class PlayerDeath : MonoBehaviour
     }
 
     // ---------------- Helpers ----------------
+
+    // The boss's respawn point while his fight is on (from the intro until he's beaten), or null.
+    static Transform BossRespawn()
+    {
+        foreach (BossAI b in FindObjectsByType<BossAI>(FindObjectsSortMode.None))
+            if (b && b.Phase < 3 && b.respawnOutsideArena) return b.respawnOutsideArena;
+        foreach (BossArenaIntro i in FindObjectsByType<BossArenaIntro>(FindObjectsSortMode.None))
+            if (i && i.Played && i.boss && i.boss.Phase < 3 && i.boss.respawnOutsideArena) return i.boss.respawnOutsideArena;
+        return null;
+    }
 
     static IEnumerator Wait(float seconds)
     {

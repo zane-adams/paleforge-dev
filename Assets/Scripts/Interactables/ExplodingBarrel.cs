@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.AI;
 
 // A barrel that blows up when shot. Put this on a barrel (it needs a collider).
 // Zombies close to the blast are blown apart and their bodies flung (zombies hanging from the ceiling are left alone). The boss is staggered and takes heavy damage.
@@ -57,6 +58,19 @@ public class ExplodingBarrel : MonoBehaviour, IShootable
         homeRot = transform.rotation;
         rb = GetComponent<Rigidbody>();
         if (rb) rbWasKinematic = rb.isKinematic;
+        obstacles = GetComponentsInChildren<NavMeshObstacle>(true);
+        obstacleWasOn = new bool[obstacles.Length];
+        for (int i = 0; i < obstacles.Length; i++) obstacleWasOn[i] = obstacles[i].enabled;
+    }
+
+    // NavMesh Obstacles on the barrel: switched off once it's gone (or in the boss's hand), so nothing paths around it.
+    private NavMeshObstacle[] obstacles = new NavMeshObstacle[0];
+    private bool[] obstacleWasOn = new bool[0];
+
+    void SetObstacles(bool on)
+    {
+        for (int i = 0; i < obstacles.Length; i++)
+            if (obstacles[i]) obstacles[i].enabled = on && obstacleWasOn[i];
     }
     void OnEnable() => PlayerDeath.Respawned += Restore;
     void OnDestroy() => PlayerDeath.Respawned -= Restore;
@@ -77,6 +91,7 @@ public class ExplodingBarrel : MonoBehaviour, IShootable
         transform.SetPositionAndRotation(homePos, homeRot);
         foreach (Renderer r in GetComponentsInChildren<Renderer>(true)) r.enabled = true;
         foreach (Collider c in GetComponentsInChildren<Collider>(true)) c.enabled = true;
+        SetObstacles(true);
     }
 
     public void OnShot(RaycastHit hit, Vector3 direction, float damage)
@@ -110,6 +125,7 @@ public class ExplodingBarrel : MonoBehaviour, IShootable
 
         // the barrel is gone
         carried = flying = false;
+        SetObstacles(false);
         if (rb) { rb.linearVelocity = Vector3.zero; rb.isKinematic = true; }
         // hidden rather than deleted, so a respawn can bring it back
         foreach (Renderer r in GetComponentsInChildren<Renderer>(true)) r.enabled = false;
@@ -122,6 +138,7 @@ public class ExplodingBarrel : MonoBehaviour, IShootable
     {
         if (!Available) return;
         carried = true;
+        SetObstacles(false);
         if (rb) rb.isKinematic = true;
         RestoreCollisions();
         if (ignore != null)
@@ -161,6 +178,7 @@ public class ExplodingBarrel : MonoBehaviour, IShootable
     {
         if (!carried) return;
         carried = false;
+        SetObstacles(true);   // it's back on the floor
         if (!rb) { rb = gameObject.AddComponent<Rigidbody>(); rb.mass = 20f; addedRb = true; }
         rb.isKinematic = false;
         RestoreCollisions();

@@ -41,7 +41,7 @@ public class BossAI : MonoBehaviour, IShootable
     public float ballGrowth = 2.5f;
     [Tooltip("Extra copies of every tentacle for the ball, so it's a dense mass (2 = three times as many).")]
     [Range(0, 5)] public int ballCopies = 2;
-    [Tooltip("When the ball is beaten, every zombie in the level that isn't hanging bursts apart (a ripple outward from him).")]
+    [Tooltip("When the ball is beaten, the arena's hanging zombies that have come down burst apart (a ripple outward from him). Other zombies are left alone.")]
     public bool explodeZombiesOnDeath = true;
     [Tooltip("Seconds per metre for the ripple to reach each zombie.")]
     public float zombieBurstDelay = 0.06f;
@@ -742,6 +742,10 @@ public class BossAI : MonoBehaviour, IShootable
     // =====================================================================
     // Every frame
     // =====================================================================
+
+    [Header("Respawn")]
+    [Tooltip("Optional. Dying during the fight (before he's beaten) puts the player back here, e.g. outside the arena. Empty = the normal respawn point.")]
+    public Transform respawnOutsideArena;
 
     [Header("Drop")]
     [Tooltip("Optional. An item (switched off in the scene) that appears by his body when he dies, e.g. the keycard.")]
@@ -3536,7 +3540,8 @@ public class BossAI : MonoBehaviour, IShootable
         }
     }
 
-    // His death takes every (non-hanging) zombie with him: they burst one after another, nearest first.
+    // His death takes the arena's zombies with him: the hanging ones that have come down (thrown, shot or knocked off).
+    // Ones still on their ropes, and zombies that were never hanging, are left alone. Nearest bursts first.
     IEnumerator ExplodeAllZombies(Vector3 from)
     {
         var list = new List<ZombieAI>();
@@ -3544,7 +3549,7 @@ public class BossAI : MonoBehaviour, IShootable
         {
             if (!z || !z.enabled || !z.Body) continue;
             HangingZombie hz = z.GetComponent<HangingZombie>();
-            if (hz && hz.IsHanging) continue;
+            if (!hz || hz.IsHanging) continue;   // never a hanging zombie, or still up on its rope
             list.Add(z);
         }
         list.Sort((a, b) => Vector3.Distance(from, a.transform.position).CompareTo(Vector3.Distance(from, b.transform.position)));
