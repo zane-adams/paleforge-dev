@@ -69,6 +69,15 @@ public class LaserHallway : MonoBehaviour
     [Tooltip("Anything else to do when you've made it through.")]
     public UnityEvent onComplete;
 
+    [Header("Opening Gag")]
+    [Tooltip("Optional. A zombie placed down the hall. It stands there (seen through the door) until the door slams, then shambles towards you and the first laser wall dices it.")]
+    public ZombieAI introZombie;
+    [Tooltip("The wall that gets the zombie. It stops a couple of metres in front of you, then switches off.")]
+    public WallType introWall = WallType.Grid;
+    public float introSpeed = 3.5f;
+    [Tooltip("Seconds the zombie walks at you before the lasers start.")]
+    public float introZombieTime = 2f;
+
     [Header("Respawn")]
     [Tooltip("Where you come back after dying in here (e.g. outside the lab door). Empty = the normal respawn point.")]
     public Transform respawnPoint;
@@ -222,6 +231,8 @@ public class LaserHallway : MonoBehaviour
             d.openLocal = d.closedLocal + (d.door.parent ? d.door.parent.InverseTransformVector(world) : world);
         }
         if (sequence == null || sequence.Count == 0) sequence = DefaultWalls();
+        if (introZombie) introZombie.enabled = false;   // standing there, but no brain until the door slams
+        ZombieGore.maxGibs = Mathf.Max(ZombieGore.maxGibs, 110);   // room for a diced zombie without the cut-off limbs being cleared away
 
         if (!humLoop) humLoop = Resources.Load<AudioClip>("Laser/laser_hum_loop");
         if (!onSound) onSound = Resources.Load<AudioClip>("Laser/laser_on");
@@ -266,6 +277,19 @@ public class LaserHallway : MonoBehaviour
         }
         if (look) look.AddTremor(0.35f);
 
+        // the gag: a zombie shambles at you... and the lasers dice it
+        if (introZombie)
+        {
+            introZombie.gameObject.SetActive(true);
+            introZombie.enabled = true;
+            yield return null;
+            if (player) ZombieAI.AlertAll(player.position, hallLength + 10f);
+            yield return WaitAlive(introZombieTime);
+            float stop = player ? Mathf.Clamp(Local(player.position).z + 2.5f, 0.3f, hallLength - 1f) : hallLength * 0.5f;
+            yield return RunWall(new LaserWall(introWall, introSpeed, 0f), stop);
+            yield return WaitAlive(1f);
+        }
+
         // walls run in groups: one wall, plus any below it ticked With Previous (they run at the same time)
         int gi = 0;
         while (gi < sequence.Count)
@@ -306,7 +330,8 @@ public class LaserHallway : MonoBehaviour
         running--;
     }
 
-    IEnumerator RunWall(LaserWall w)
+    // stopOverride: where it switches off (metres down the hall), instead of the usual end
+    IEnumerator RunWall(LaserWall w, float stopOverride = -1f)
     {
         bool behind = w.fromBehind;
         float z = behind ? 0.25f : hallLength;
@@ -354,13 +379,15 @@ public class LaserHallway : MonoBehaviour
         float stopAt = w.type == WallType.Grid
             ? (behind ? hallLength - Mathf.Clamp(w.gridStopsAt, 0.3f, hallLength - 0.5f) : Mathf.Clamp(w.gridStopsAt, 0.3f, hallLength - 0.5f))
             : (behind ? hallLength - 0.25f : 0.25f);
+        if (stopOverride >= 0f) stopAt = stopOverride;
         while (!Mathf.Approximately(z, stopAt))
         {
-            if (health && health.IsDead) { yield return null; continue; }   // frozen while you're dead
+            // keeps going even after it's killed you (it slices on through); no new walls start while you're dead
             float prev = z;
             z = Mathf.MoveTowards(z, stopAt, Mathf.Max(0.2f, w.speed) * Time.deltaTime);
             UpdateBeams(wall, z, true);
             Check(wall, z, prev);
+            CheckZombies(wall, z, prev);
             yield return null;
         }
         if (w.type == WallType.Grid)
@@ -405,6 +432,9 @@ public class LaserHallway : MonoBehaviour
         foreach (Wall w in active) if (w != null && w.root) Destroy(w.root);
         active.Clear();
         running = 0;
+        diced.Clear();
+        contained.Clear();
+        if (introZombie) introZombie.enabled = false;   // standing still again (the respawn already put it back together and sent it home)
         Started = false;
         if (entranceOpenLocal != null)
             for (int i = 0; i < entranceDoors.Length && i < entranceOpenLocal.Length; i++)
@@ -557,6 +587,111 @@ public class LaserHallway : MonoBehaviour
         }
     }
 
+    // Zombies in the hall get diced too.
+    private readonly HashSet<ZombieAI> diced = new HashSet<ZombieAI>();
+
+    void CheckZombies(Wall wall, float z, float prev)
+    {
+        float travel = Mathf.Sign(z - prev);
+        foreach (ZombieAI zb in ZombieAI.All.ToArray())
+        {
+            if (!zb || !zb.Body || zb.IsHanging || diced.Contains(zb)) continue;
+            Transform hips = zb.Body.Hips;
+            Vector3 centre = hips ? hips.position : zb.transform.position + Vector3.up;
+            Vector3 p = Local(centre);
+            if (p.z < -0.5f || p.z > hallLength + 0.5f || Mathf.Abs(p.x) > 6f) continue;   // not in this hall
+            const float r = 0.3f;
+            if (p.z + r < Mathf.Min(z, prev) || p.z - r > Mathf.Max(z, prev)) continue;
+            float floorY = FloorY(p.z);
+            float feet = zb.transform.position.y - floorY, top = feet + 1.75f * Mathf.Max(0.5f, zb.transform.lossyScale.y);
+            foreach (Beam b in wall.beams)
+            {
+                if (!b.core.enabled) continue;
+                bool hit = b.spec.horizontal ? b.spec.v > feet + 0.05f && b.spec.v < top : Mathf.Abs(p.x - b.spec.v) < r;
+                if (!hit) continue;
+                diced.Add(zb);
+                PlayAt(zapSound, centre, 1f);
+                // diced: blown apart from the side the beams came from (gently, so the pieces land nearby)...
+                // the head comes off whole (blowing apart on its own would just burst it into chunks)
+                zb.Body.Sever(HumanBodyBones.Head, Fwd * travel + Vector3.up, true);
+                zb.BlowApart(centre - Fwd * travel * 0.4f - Vector3.up * 0.3f, 2f);
+                // ...and chopped into lots of chunks, top to bottom
+                float sc = Mathf.Max(0.5f, zb.transform.lossyScale.y);
+                Vector3 flyDir = Fwd * travel + Vector3.up * 0.6f;
+                Vector3 feetPos = zb.transform.position;
+                for (int k = 0; k < 6; k++)
+                {
+                    Vector3 at = feetPos + Vector3.up * (0.2f + k * 0.28f) * sc;
+                    ZombieGore.Chunks(at, flyDir + Random.insideUnitSphere * 0.5f, 5, Random.Range(0.06f, 0.11f) * sc, 2.5f);
+                    ZombieGore.Blood(at, flyDir, 25, 3f, 0.9f);
+                }
+                StartCoroutine(GatherPieces(centre));
+                break;
+            }
+        }
+    }
+
+    // ---------------- keeping the pieces in the hall ----------------
+    // Thin walls let fast little pieces slip through, so for a few seconds after a dicing every loose piece
+    // nearby is kept inside the walls, floor and ceiling the hallway found.
+
+    private readonly Dictionary<Rigidbody, float> contained = new Dictionary<Rigidbody, float>();
+    private readonly Collider[] near = new Collider[64];
+
+    IEnumerator GatherPieces(Vector3 at)
+    {
+        for (int frame = 0; frame < 3; frame++)   // the limbs and chunks appear over the next moment
+        {
+            int n = Physics.OverlapSphereNonAlloc(at, 2.5f, near, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+            {
+                Rigidbody rb = near[i] ? near[i].attachedRigidbody : null;
+                if (!rb || rb.isKinematic || (player && rb.transform.IsChildOf(player))) continue;
+                contained[rb] = Time.time + 6f;
+            }
+            yield return new WaitForFixedUpdate();
+        }
+    }
+
+    void FixedUpdate()
+    {
+        if (contained.Count == 0) return;
+        var done = new List<Rigidbody>();
+        foreach (var kv in contained)
+        {
+            Rigidbody rb = kv.Key;
+            if (!rb || rb.isKinematic || Time.time > kv.Value) { done.Add(rb); continue; }
+            Contain(rb);
+        }
+        foreach (Rigidbody rb in done) contained.Remove(rb);
+    }
+
+    void Contain(Rigidbody rb)
+    {
+        Vector3 p = rb.position, v = rb.linearVelocity;
+        Vector3 l = Local(p);
+
+        // not past either end of the hall
+        float zc = Mathf.Clamp(l.z, 0.15f, hallLength - 0.05f);
+        if (!Mathf.Approximately(zc, l.z))
+        {
+            p += Fwd * (zc - l.z);
+            float along = Vector3.Dot(v, Fwd);
+            v -= Fwd * along * 1.3f;   // bounce back a little
+        }
+
+        // not through the walls, floor or ceiling
+        Vector3 c = Centre(zc);
+        Vector3 d = p - c;
+        float dist = d.magnitude;
+        if (dist > 0.01f && Cast(c, d / dist, dist + 0.05f, out RaycastHit hit) && hit.distance < dist)
+        {
+            p = hit.point + hit.normal * 0.08f;
+            v = Vector3.Reflect(v, hit.normal) * 0.3f;
+        }
+        if (p != rb.position) { rb.position = p; rb.linearVelocity = v; }
+    }
+
     void Kill()
     {
         if (!health || health.IsDead) return;
@@ -662,11 +797,11 @@ public class LaserHallway : MonoBehaviour
         if (diskPrefab)
         {
             GameObject g = Instantiate(diskPrefab, parent);
-            foreach (Collider c in g.GetComponentsInChildren<Collider>()) Destroy(c);
+            foreach (Collider c in g.GetComponentsInChildren<Collider>(true)) DestroyImmediate(c);   // lasers are never solid
             return g.transform;
         }
         GameObject d = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-        Destroy(d.GetComponent<Collider>());
+        DestroyImmediate(d.GetComponent<Collider>());   // not even for a frame
         d.name = "Laser Disk";
         d.transform.SetParent(parent, false);
         d.transform.localScale = DiskScale();
@@ -674,7 +809,7 @@ public class LaserHallway : MonoBehaviour
         d.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
         GameObject lens = GameObject.CreatePrimitive(PrimitiveType.Cylinder);   // the red eye in the middle
-        Destroy(lens.GetComponent<Collider>());
+        DestroyImmediate(lens.GetComponent<Collider>());
         lens.transform.SetParent(d.transform, false);
         lens.transform.localPosition = new Vector3(0f, 0.6f, 0f);
         lens.transform.localScale = new Vector3(0.35f, 0.5f, 0.35f);

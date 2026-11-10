@@ -368,6 +368,7 @@ public static class UIUtil
         Image box = Image(name, parent, fill);
         RectTransform edges = Rect("Border", box.transform);
         Stretch(edges);
+        edges.gameObject.AddComponent<UIBorderKeeper>().thickness = thickness;   // keeps it at least a pixel thick at any screen size
         for (int i = 0; i < 4; i++)
         {
             Image bar = Image("Edge", edges, border);
@@ -383,6 +384,27 @@ public static class UIUtil
         return box.rectTransform;
     }
 
+    // The thinnest line (in screen pixels) that always shows. Thinner than a pixel and parts of it fall between
+    // pixels and drop out. With the PS1 screen effect on, the screen is sampled once per chunky pixel, so it has
+    // to be at least one of those.
+    private static float ps1Resolution = -1f;
+    public static float MinLinePixels()
+    {
+        PS1HUD h = Hud();
+        if (!h || !h.pixelateUI) return 1.05f;
+        if (ps1Resolution < 0f)
+        {
+            ps1Resolution = 0f;
+            foreach (Material m in Resources.FindObjectsOfTypeAll<Material>())
+                if (m && m.shader && m.shader.name == "PS1/Screen Effect" && m.HasProperty("_Resolution"))
+                {
+                    ps1Resolution = m.GetFloat("_Resolution");
+                    break;
+                }
+        }
+        return ps1Resolution > 0f ? Mathf.Max(1.05f, Screen.height / ps1Resolution * 1.05f) : 1.05f;
+    }
+
     public static void SetBorderColor(RectTransform box, Color c)
     {
         Transform edges = box.Find("Border");
@@ -395,5 +417,40 @@ public static class UIUtil
         var mouse = UnityEngine.InputSystem.Mouse.current;
         if (mouse == null || !r || !r.gameObject.activeInHierarchy) return false;
         return RectTransformUtility.RectangleContainsScreenPoint(r, mouse.position.ReadValue(), null);
+    }
+}
+
+// Keeps a box's border at least one screen pixel thick (or one PS1 pixel), whatever size the screen is.
+// A 1-unit line on a small screen is under a pixel wide, and parts of it vanish.
+public class UIBorderKeeper : MonoBehaviour
+{
+    public float thickness = 1f;   // in canvas units
+    private Canvas root;
+    private float lastScale = -1f;
+    private int lastHeight = -1;
+
+    void OnEnable() { lastScale = -1f; Apply(); }
+    void LateUpdate() => Apply();
+
+    void Apply()
+    {
+        if (!root)
+        {
+            Canvas c = GetComponentInParent<Canvas>();
+            root = c ? c.rootCanvas : null;
+            if (!root) return;
+        }
+        float sf = root.scaleFactor;   // screen pixels per canvas unit
+        if (Mathf.Approximately(sf, lastScale) && Screen.height == lastHeight) return;
+        lastScale = sf;
+        lastHeight = Screen.height;
+        float t = Mathf.Max(thickness, UIUtil.MinLinePixels() / Mathf.Max(0.0001f, sf));
+        foreach (Transform child in transform)
+        {
+            RectTransform r = child as RectTransform;
+            if (!r) continue;
+            bool vertical = Mathf.Approximately(r.anchorMin.x, r.anchorMax.x);
+            r.sizeDelta = vertical ? new Vector2(t, 0f) : new Vector2(0f, t);
+        }
     }
 }
