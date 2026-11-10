@@ -165,7 +165,8 @@ public class PlayerDeath : MonoBehaviour
         SetAlpha(title, 0f);
 
         // move the player
-        Transform rp = BossRespawn();   // died in the boss fight: his respawn point, if he has one
+        Transform rp = LaserHallway.ActiveRespawn;   // died in the laser hallway: its respawn point
+        if (!rp) rp = BossRespawn();                 // died in the boss fight: his respawn point, if he has one
         if (!rp) rp = respawnPoint;
         Vector3 pos = rp ? rp.position : startPosition;
         float yaw = (rp ? rp.rotation : startRotation).eulerAngles.y;

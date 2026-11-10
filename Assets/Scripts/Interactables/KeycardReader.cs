@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
+using UnityEngine.Events;
 
 // A keycard reader for the boss room doors (BossArenaIntro).
 // Its light is green while the doors are open, and turns red when the intro slams them shut.
@@ -14,6 +15,7 @@ using UnityEngine.UI;
 public class KeycardReader : MonoBehaviour
 {
     public enum Side { Outside, Inside }
+    public enum Controls { BossArenaDoors, OtherDoor }
 
     // a reader being looked at (the aim dot shows for this)
     public static bool LookedAt => lookTime >= 0f && Time.unscaledTime - lookTime < 0.05f;
@@ -25,10 +27,22 @@ public class KeycardReader : MonoBehaviour
     static void ResetOnPlay() { lookTime = -1f; busyCount = 0; }
 
     [Header("Setup")]
-    [Tooltip("Outside: just looked at. Inside: the keycard is used here to open the doors.")]
+    [Tooltip("Boss Arena Doors: the doors the boss intro shuts. Other Door: any other door (e.g. the lab), locked from the start.")]
+    public Controls controls = Controls.BossArenaDoors;
+    [Tooltip("Boss arena only. Outside: just looked at. Inside: the keycard is used here to open the doors.")]
     public Side side = Side.Inside;
-    [Tooltip("The boss room doors it belongs to.")]
+    [Tooltip("Boss arena only. The boss room doors it belongs to.")]
     public BossArenaIntro doors;
+
+    [Header("Other Door (when Controls = Other Door)")]
+    [Tooltip("Optional. A Sliding Door to open.")]
+    public SlidingDoor slidingDoor;
+    [Tooltip("Optional. Door panels to slide open, in each panel's own space (yellow lines when selected).")]
+    public Elevator.DoorPanel[] doorPanels = new Elevator.DoorPanel[0];
+    [Tooltip("Seconds for the panels to slide open.")]
+    public float panelOpenTime = 1.5f;
+    [Tooltip("Anything else to do when it's unlocked (lights, sounds, other scripts).")]
+    public UnityEvent onUnlocked;
     [KeyItem, Tooltip("The item that opens it.")]
     public string keyItem = "Keycard";
     [Tooltip("Take the keycard out of the inventory once it's used.")]
@@ -87,7 +101,20 @@ public class KeycardReader : MonoBehaviour
     private Text message;
     private HintLine hint;
 
-    bool Locked => doors && doors.DoorsShut && !accepted;
+    // Other Door mode: picked in Controls, or simply because a door is filled in under Other Door.
+    bool OtherMode
+    {
+        get
+        {
+            if (controls == Controls.OtherDoor || slidingDoor) return true;
+            if (doorPanels != null) foreach (Elevator.DoorPanel d in doorPanels) if (d != null && d.door) return true;
+            return false;
+        }
+    }
+
+    bool Locked => OtherMode ? !otherUnlocked && !accepted : doors && doors.DoorsShut && !accepted;
+    private bool otherUnlocked;
+    public bool Unlocked => OtherMode ? otherUnlocked : !(doors && doors.DoorsShut);
     private bool accepted;   // the card was just accepted (green straight away, before the doors start moving)
 
     void Start()
@@ -100,7 +127,18 @@ public class KeycardReader : MonoBehaviour
             cam = look && look.cam ? look.cam : null;
         }
         if (!cam) cam = Camera.main;
-        if (!doors) doors = FindFirstObjectByType<BossArenaIntro>();
+        if (!doors && !OtherMode) doors = FindFirstObjectByType<BossArenaIntro>();
+        foreach (Elevator.DoorPanel d in doorPanels)
+        {
+            if (d == null || !d.door) continue;
+            if (d.door.gameObject.isStatic)
+                Debug.LogWarning($"KeycardReader '{name}': door panel '{d.door.name}' is marked Static, so it can't move. Untick Static at the top of its Inspector.", d.door);
+            if (d.openOffset.sqrMagnitude < 0.0001f)
+                Debug.LogWarning($"KeycardReader '{name}': door panel '{d.door.name}' has no Open Offset, so it won't move.", d.door);
+            d.closedLocal = d.door.localPosition;
+            Vector3 world = d.door.rotation * d.openOffset;
+            d.openLocal = d.closedLocal + (d.door.parent ? d.door.parent.InverseTransformVector(world) : world);
+        }
         localBounds = ModelUtil.LocalBounds(transform, transform);
 
         if (indicator) mats = indicator.materials;
@@ -138,6 +176,54 @@ public class KeycardReader : MonoBehaviour
     {
         if (busy) { busy = false; busyCount = Mathf.Max(0, busyCount - 1); }
         if (arrow) arrow.visible = false;
+    }
+
+    // Opens whatever this reader controls.
+    void OpenTarget()
+    {
+        if (!OtherMode)
+        {
+            if (doors) doors.OpenDoors();
+            else Debug.LogWarning($"KeycardReader '{name}': nothing to open. Set Doors (boss arena) or fill in Other Door.", this);
+            return;
+        }
+        otherUnlocked = true;
+        Debug.Log($"KeycardReader '{name}': unlocked. Opening {(slidingDoor ? "sliding door '" + slidingDoor.name + "' " : "")}{doorPanels.Length} door panel(s).", this);
+        if (slidingDoor) slidingDoor.Open();
+        if (doorPanels.Length > 0) StartCoroutine(OpenPanels());
+        onUnlocked?.Invoke();
+    }
+
+    IEnumerator OpenPanels()
+    {
+        yield return new WaitForSecondsRealtime(0.5f);
+        while (GameMenu.Open) yield return null;   // after the close-up ends, so you see it
+        AudioClip open = Resources.Load<AudioClip>("Elevator/elevator_door_open");
+        Vector3 mid = Vector3.zero;
+        int n = 0;
+        foreach (Elevator.DoorPanel d in doorPanels) if (d != null && d.door) { mid += d.door.position; n++; }
+        if (open && n > 0) AudioSource.PlayClipAtPoint(open, mid / n, volume);
+        for (float t = 0f; t < 1f; )
+        {
+            t = Mathf.Min(1f, t + Time.deltaTime / Mathf.Max(0.05f, panelOpenTime));
+            float e = t * t * (3f - 2f * t);
+            foreach (Elevator.DoorPanel d in doorPanels)
+                if (d != null && d.door) d.door.localPosition = Vector3.Lerp(d.closedLocal, d.openLocal, e);
+            yield return null;
+        }
+    }
+
+    void OnDrawGizmosSelected()
+    {
+        if (!OtherMode) return;
+        Gizmos.color = Color.yellow;
+        foreach (Elevator.DoorPanel d in doorPanels)
+        {
+            if (d == null || !d.door) continue;
+            Vector3 to = d.door.position + d.door.rotation * d.openOffset;
+            Gizmos.DrawLine(d.door.position, to);
+            Gizmos.DrawWireSphere(to, 0.05f);
+        }
     }
 
     void OnDestroy()
@@ -253,9 +339,10 @@ public class KeycardReader : MonoBehaviour
             yield return Move(ct, ct.position, ct.rotation, camPos, camRot, 0.45f);
             canvas.gameObject.SetActive(true);
 
-            if (side == Side.Outside || !Locked)
+            bool usable = OtherMode || side == Side.Inside;   // the outside arena reader is only looked at
+            if (!usable || !Locked)
             {
-                yield return Say(side == Side.Outside && !Locked ? lookText : (Locked ? lockedText : (side == Side.Inside ? openText : lookText)), true);
+                yield return Say(!usable ? (Locked ? lockedText : lookText) : openText, true);
             }
             else
             {
@@ -275,7 +362,7 @@ public class KeycardReader : MonoBehaviour
                 if (picked != null)
                 {
                     yield return Swipe(picked, centre, outward);
-                    doors.OpenDoors();
+                    OpenTarget();
                     accepted = false;   // the doors are open now, so it stays green
                     SetLight(true);
                     if (useUpKey && inv) inv.Remove(picked);

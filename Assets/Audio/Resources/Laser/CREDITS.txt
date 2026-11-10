@@ -1,0 +1,10 @@
+Laser hallway sounds (all CC0 / public domain), from the CC0-Public-Domain-Sounds collection
+https://github.com/lavenderdotpet/CC0-Public-Domain-Sounds
+
+laser_hum_loop: "50 CC0 sci-fi SFX" loop_machine_03
+laser_on: "50 CC0 sci-fi SFX" retro_laser_01
+laser_disk_move: "50 CC0 sci-fi SFX" terminal_03
+laser_off: "50 CC0 sci-fi SFX" teleport_01
+laser_zap: Kenney "Digital Audio" laser5 (CC0, www.kenney.nl)
+
+Converted to mono, trimmed and loudness matched. No attribution required.
