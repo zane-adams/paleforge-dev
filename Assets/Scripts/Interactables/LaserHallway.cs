@@ -151,7 +151,9 @@ public class LaserHallway : MonoBehaviour
     private PlayerLook look;
     private PlayerMotor motor;
     private float hallLength, autoDuck;
-    private Vector3[] entranceOpenLocal;
+    private Vector3[] entranceOpenLocal;   // where each entrance panel was when it slammed
+    private Vector3[] entranceMostOpen;    // the furthest open each panel has been (put back there after a death)
+    private float slamT = -1f;             // -1 = the hall isn't holding the entrance; 0..1 slamming; 1 = held shut
     private readonly List<Wall> active = new List<Wall>();
     private int running;
     private readonly RaycastHit[] hits = new RaycastHit[16];
@@ -223,6 +225,9 @@ public class LaserHallway : MonoBehaviour
         autoDuck = Mathf.Min(crouch + duckGap, stand - 0.3f);   // just over a crouched head
 
         foreach (Elevator.DoorPanel d in entranceDoors) if (d != null && d.door) d.closedLocal = d.door.localPosition;
+        entranceMostOpen = new Vector3[entranceDoors.Length];
+        for (int i = 0; i < entranceDoors.Length; i++)
+            if (entranceDoors[i] != null && entranceDoors[i].door) entranceMostOpen[i] = entranceDoors[i].closedLocal;
         foreach (Elevator.DoorPanel d in exitDoors)
         {
             if (d == null || !d.door) continue;
@@ -246,6 +251,16 @@ public class LaserHallway : MonoBehaviour
 
     void Update()
     {
+        // remember how far open the entrance gets (something else opens it, e.g. a keycard reader)
+        if (slamT < 0f && entranceMostOpen != null)
+            for (int i = 0; i < entranceDoors.Length && i < entranceMostOpen.Length; i++)
+            {
+                Elevator.DoorPanel d = entranceDoors[i];
+                if (d == null || !d.door) continue;
+                if ((d.door.localPosition - d.closedLocal).sqrMagnitude > (entranceMostOpen[i] - d.closedLocal).sqrMagnitude)
+                    entranceMostOpen[i] = d.door.localPosition;
+            }
+
         if (Started || Completed || !player || (health && health.IsDead)) return;
         Vector3 local = Local(player.position);
         if (local.z >= triggerDistance && local.z <= hallLength && Mathf.Abs(local.x) < 4f && local.y > -1f && local.y < 3f)
@@ -267,12 +282,11 @@ public class LaserHallway : MonoBehaviour
         for (int i = 0; i < entranceDoors.Length; i++)
             if (entranceDoors[i] != null && entranceDoors[i].door) entranceOpenLocal[i] = entranceDoors[i].door.localPosition;
         PlayAt(slamSound, transform.position + Vector3.up, 1f);
-        for (float t = 0f; t < 1f; )
+        // the doors themselves are moved in LateUpdate, after anything else that's moving them (like the
+        // keycard reader still sliding them open when you run in), so they always end up shut
+        for (slamT = 0f; slamT < 1f; )
         {
-            t = Mathf.Min(1f, t + Time.deltaTime / Mathf.Max(0.01f, slamTime));
-            for (int i = 0; i < entranceDoors.Length; i++)
-                if (entranceDoors[i] != null && entranceDoors[i].door)
-                    entranceDoors[i].door.localPosition = Vector3.Lerp(entranceOpenLocal[i], entranceDoors[i].closedLocal, t * t);
+            slamT = Mathf.Min(1f, slamT + Time.deltaTime / Mathf.Max(0.01f, slamTime));
             yield return null;
         }
         if (look) look.AddTremor(0.35f);
@@ -424,6 +438,16 @@ public class LaserHallway : MonoBehaviour
         }
     }
 
+    // Holds the entrance shut once it's slammed (until you die in here).
+    void LateUpdate()
+    {
+        if (slamT < 0f || entranceOpenLocal == null) return;
+        float e = slamT * slamT;
+        for (int i = 0; i < entranceDoors.Length && i < entranceOpenLocal.Length; i++)
+            if (entranceDoors[i] != null && entranceDoors[i].door)
+                entranceDoors[i].door.localPosition = Vector3.Lerp(entranceOpenLocal[i], entranceDoors[i].closedLocal, e);
+    }
+
     // Player died in here: everything back to before you walked in.
     void ResetHall()
     {
@@ -436,9 +460,10 @@ public class LaserHallway : MonoBehaviour
         contained.Clear();
         if (introZombie) introZombie.enabled = false;   // standing still again (the respawn already put it back together and sent it home)
         Started = false;
-        if (entranceOpenLocal != null)
-            for (int i = 0; i < entranceDoors.Length && i < entranceOpenLocal.Length; i++)
-                if (entranceDoors[i] != null && entranceDoors[i].door) entranceDoors[i].door.localPosition = entranceOpenLocal[i];
+        slamT = -1f;   // let go of the entrance, fully open again
+        if (entranceMostOpen != null)
+            for (int i = 0; i < entranceDoors.Length && i < entranceMostOpen.Length; i++)
+                if (entranceDoors[i] != null && entranceDoors[i].door) entranceDoors[i].door.localPosition = entranceMostOpen[i];
         if (entranceSlidingDoor) entranceSlidingDoor.Open();
     }
 
