@@ -1,0 +1,4 @@
+newmtl wood
+Kd 0.4 0.25 0.15
+map_Kd ../Textures/wood_dark.png
+
