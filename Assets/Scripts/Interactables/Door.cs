@@ -99,6 +99,7 @@ public class Door : MonoBehaviour
     private float angle, angularVelocity;
     private bool blastedOpen;
     private bool drifting;
+    private bool openSoundArmed = true;   // plays the open sound once per opening
     private float blastTimer;
 
     private Collider[] colliders;
@@ -403,7 +404,6 @@ public class Door : MonoBehaviour
     {
         if (IsOpen || locked) return;
         Kick(pushDirection, pushSpeed * strength);
-        if (openSound) AudioSource.PlayClipAtPoint(openSound, Center, volume);
     }
 
     // Violent open: slams to the stop and bounces.
@@ -422,6 +422,7 @@ public class Door : MonoBehaviour
         angle = angularVelocity = 0f;
         blastedOpen = false;
         drifting = false;
+        openSoundArmed = true;
         if (hinge) hinge.localRotation = hingeBaseRotation;
     }
 
@@ -498,6 +499,18 @@ public class Door : MonoBehaviour
 
         float before = angle;
         angle += angularVelocity * dt;
+
+        // play the open sound once when the door starts swinging open (not for blasts, they have their own sound)
+        if (openSoundArmed && Mathf.Abs(angle) > 4f)
+        {
+            openSoundArmed = false;
+            if (openSound && !blastedOpen)
+                AudioSource.PlayClipAtPoint(openSound, Center, volume);
+        }
+        else if (!openSoundArmed && Mathf.Abs(angle) < 1f)
+        {
+            openSoundArmed = true;   // door is shut again, ready for next time
+        }
 
         if (Mathf.Abs(angle) > maxSwing)
         {
