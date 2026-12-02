@@ -89,6 +89,93 @@ public class Door : MonoBehaviour
     /// <summary>World height of the top of the doorway.</summary>
     public float TopY { get; private set; }
 
+    /// <summary>
+    /// Does this agent's route actually go through this doorway within the next 'ahead' metres?
+    /// (So enemies only open doors they mean to walk through, not every door they pass.)
+    /// </summary>
+    public bool OnPathOf(NavMeshAgent a, float ahead = 3f)
+    {
+        if (!a || !a.isActiveAndEnabled) return false;
+        Vector3 half = Right * (Width * 0.5f);
+        Vector2 d0 = new Vector2(Center.x - half.x, Center.z - half.z);
+        Vector2 d1 = new Vector2(Center.x + half.x, Center.z + half.z);
+        Vector3 pos = a.transform.position;
+        Vector2 p2 = new Vector2(pos.x, pos.z);
+
+        // heading at the doorway right now: lined up with it, and moving across it (not along the wall)
+        Vector3 v = a.desiredVelocity; v.y = 0f;
+        if (v.sqrMagnitude < 0.0004f) v = a.velocity;
+        v.y = 0f;
+        if (v.sqrMagnitude > 0.0004f)
+        {
+            Vector3 off = pos - Center; off.y = 0f;
+            float across = Mathf.Abs(Vector3.Dot(off, Right));
+            float along = Vector3.Dot(off, Forward);
+            float into = Vector3.Dot(v.normalized, Forward);
+            if (across < Width * 0.5f + 0.7f && Mathf.Abs(along) < ahead
+                && Mathf.Abs(into) > 0.35f && Mathf.Sign(into) != Mathf.Sign(along == 0f ? -into : along))
+                return true;
+
+            Vector3 tip = pos + v.normalized * ahead;
+            if (SegmentsCross(p2, new Vector2(tip.x, tip.z), d0, d1)) return true;
+        }
+
+        // or its route goes through it
+        if (!a.isOnNavMesh || !a.hasPath) return false;
+        Vector3[] corners = a.path.corners;
+        Vector3 from = pos;
+        float left = ahead;
+        for (int i = 0; i < corners.Length && left > 0f; i++)
+        {
+            Vector3 to = corners[i];
+            Vector3 seg = to - from; seg.y = 0f;
+            float len = seg.magnitude;
+            if (len < 0.001f) continue;
+            if (len > left) { to = from + seg / len * left; len = left; }
+            if (SegmentsCross(new Vector2(from.x, from.z), new Vector2(to.x, to.z), d0, d1)) return true;
+            left -= len;
+            from = to;
+        }
+
+        // a route that stops dead at the door (the doorway isn't open on the NavMesh): its goal is on the far side
+        if (a.pathStatus == NavMeshPathStatus.PathPartial)
+        {
+            Vector3 end = corners.Length > 0 ? corners[corners.Length - 1] : pos;
+            Vector3 goal = a.destination;
+            float endSide = Vector3.Dot(end - Center, Forward), goalSide = Vector3.Dot(goal - Center, Forward);
+            Vector3 endFlat = end - Center; endFlat.y = 0f;
+            if (Mathf.Sign(endSide) != Mathf.Sign(goalSide) && endFlat.magnitude < Width + 1f
+                && (pos - end).magnitude < ahead) return true;
+        }
+        return false;
+    }
+
+    // A route that stops short at a shut (unlocked) door: the door is all that's in the way.
+    public static bool ClosedDoorAtEnd(NavMeshPath path)
+    {
+        if (path == null || path.corners.Length == 0) return false;
+        Vector3 end = path.corners[path.corners.Length - 1];
+        foreach (Door d in All)
+        {
+            if (!d || d.IsOpen || d.Locked) continue;
+            Vector3 off = end - d.Center; off.y = 0f;
+            if (Mathf.Abs(Vector3.Dot(off, d.Right)) < d.Width * 0.5f + 0.6f && Mathf.Abs(Vector3.Dot(off, d.Forward)) < 1.2f)
+                return true;
+        }
+        return false;
+    }
+
+    static bool SegmentsCross(Vector2 p1, Vector2 p2, Vector2 q1, Vector2 q2)
+    {
+        float Cross(Vector2 a, Vector2 b) => a.x * b.y - a.y * b.x;
+        Vector2 r = p2 - p1, s = q2 - q1;
+        float den = Cross(r, s);
+        if (Mathf.Abs(den) < 1e-6f) return false;   // parallel: walking along the door, not through it
+        float t = Cross(q1 - p1, s) / den;
+        float u = Cross(q1 - p1, r) / den;
+        return t >= 0f && t <= 1f && u >= -0.05f && u <= 1.05f;
+    }
+
     private Transform hinge;
     private Quaternion hingeBaseRotation;
     private Vector3 leafDirLocal;      // hinge -> free edge, in hinge space
@@ -550,12 +637,35 @@ public class Door : MonoBehaviour
         return false;
     }
 
+    // Everything that walks on the NavMesh, looked up again every second (shared by all doors), so enemies
+    // that appear later (like the Enforcer in an ambush) count too.
+    static NavMeshAgent[] liveAgents = new NavMeshAgent[0];
+    static bool[] liveIsBig = new bool[0];
+    static float nextAgentScan = -1f;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetAgentScan() { liveAgents = new NavMeshAgent[0]; liveIsBig = new bool[0]; nextAgentScan = -1f; }
+
+    static void ScanAgents()
+    {
+        if (Time.time < nextAgentScan) return;
+        nextAgentScan = Time.time + 1f;
+        liveAgents = FindObjectsByType<NavMeshAgent>(FindObjectsSortMode.None);
+        liveIsBig = new bool[liveAgents.Length];
+        for (int i = 0; i < liveAgents.Length; i++) liveIsBig[i] = liveAgents[i].GetComponent<CreatureAI>();
+    }
+
     bool CreatureNear()
     {
-        if (agents == null) return false;
+        ScanAgents();
         float reach = Width + creatureClearRadius;
-        foreach (NavMeshAgent a in agents)
-            if (a && a.isActiveAndEnabled && FlatDistance(a.transform.position, Center) < reach) return true;
+        for (int i = 0; i < liveAgents.Length; i++)
+        {
+            NavMeshAgent a = liveAgents[i];
+            if (!a || !a.isActiveAndEnabled) continue;
+            // the big one gets the door held open from further away, so it's wide before he reaches it
+            if (FlatDistance(a.transform.position, Center) < reach + (liveIsBig[i] ? 1.2f : 0f)) return true;
+        }
         return false;
     }
 

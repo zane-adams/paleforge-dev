@@ -69,11 +69,19 @@ public class ZombieAI : MonoBehaviour
     [Tooltip("How long it stares after the player when it gives up, before heading home.")]
     public float giveUpStareTime = 3f;
 
+    [Header("Player Out Of Reach")]
+    [Tooltip("If you're somewhere it can't walk to (off the NavMesh), it gives up and wanders home instead of waiting at the edge.")]
+    public bool leaveWhenUnreachable = true;
+    [Tooltip("Seconds of not being able to reach you before it leaves.")]
+    public float giveUpAfter = 2.5f;
+
     [Header("Senses")]
     public float sightDistance = 18f;
     [Range(0f, 360f)] public float sightAngle = 140f;
     [Tooltip("Notices the player this close even from behind.")]
     public float closeSenseRange = 2.5f;
+    [Tooltip("After losing you, it stays on edge this long (seconds): it spots you from any direction, even walking home with its back to you.")]
+    public float stayAlertTime = 30f;
     public float eyeHeight = 1.6f;
     public LayerMask sightBlockers = ~0;
     [Tooltip("Gives up the chase after not seeing the player for this long, and searches.")]
@@ -238,6 +246,12 @@ public class ZombieAI : MonoBehaviour
     private Vector3 lastKnownPos;
     private bool seesPlayer;
     private bool persistent;           // follows outside its home area
+    private float alertUntil = -1f;    // on edge after a chase: sees all round until then
+    private float reachCheckTimer, unreachableTime, ignoreUntil = -1f;
+    private bool playerReachable = true, rawReachable = true;
+    private float reachFlipTime;
+    private NavMeshPath reachPath;
+    private bool Ignoring => Time.time < ignoreUntil && !playerReachable;   // gave up: you're where it can't go
     private float lastAttackEnd = -99f, waitingSince = -1f, tokenSince;
     private float rollUntil;
     private bool isFlanker, inGroup, holding;
@@ -382,6 +396,7 @@ public class ZombieAI : MonoBehaviour
             if (Time.time >= nextSenseTime)
             {
                 nextSenseTime = Time.time + 0.2f;
+                if (leaveWhenUnreachable) CheckReachable(0.2f);
                 Sense();
             }
             CheckEnforcerShove();
@@ -456,7 +471,7 @@ public class ZombieAI : MonoBehaviour
     {
         if (!player) return;
         bool playerDead = playerHealth && playerHealth.IsDead;
-        seesPlayer = !playerDead && CanSeePlayer();
+        seesPlayer = !playerDead && !Ignoring && CanSeePlayer();
         if (seesPlayer)
         {
             lastSeenTime = Time.time;
@@ -476,7 +491,7 @@ public class ZombieAI : MonoBehaviour
                 else if (!playerDead) TryJoinOthers();
                 break;
             case State.GiveUp:
-                if (seesPlayer && InHomeArea(player.position)) StartChase(false);
+                if (seesPlayer && (InHomeArea(player.position) || persistent)) StartChase(persistent);
                 break;
         }
     }
@@ -489,7 +504,7 @@ public class ZombieAI : MonoBehaviour
         float dist = to.magnitude;
         if (dist > sightDistance) return false;
 
-        bool close = dist <= closeSenseRange;
+        bool close = dist <= closeSenseRange || Time.time < alertUntil;
         Vector3 flat = to; flat.y = 0f;
         if (!close && Vector3.Angle(transform.forward, flat) > sightAngle * 0.5f) return false;
 
@@ -541,6 +556,7 @@ public class ZombieAI : MonoBehaviour
 
     void TryJoinOthers()
     {
+        if (Ignoring) return;
         foreach (ZombieAI other in All)
         {
             if (other == this || other.state != State.Chase) continue;
@@ -551,6 +567,53 @@ public class ZombieAI : MonoBehaviour
             StartChase(other.persistent);
             return;
         }
+    }
+
+    // Can it actually walk up to you? Not if you're off the NavMesh (further than it can swing from the edge),
+    // or the only route there is cut off.
+    bool PlayerReachable()
+    {
+        if (!agent.isActiveAndEnabled || !agent.isOnNavMesh || !player) return true;
+        if (!NavMesh.SamplePosition(player.position, out NavMeshHit hit, 2f, agent.areaMask)) return false;
+        Vector3 gap = hit.position - player.position;
+        if (Mathf.Abs(gap.y) > 1.5f) return false;
+        gap.y = 0f;
+        if (gap.magnitude > Mathf.Max(0.5f, attackStartDistance * 0.8f)) return false;   // too far in to hit from the edge
+        if (reachPath == null) reachPath = new NavMeshPath();
+        if (!agent.CalculatePath(hit.position, reachPath)) return false;
+        return reachPath.status == NavMeshPathStatus.PathComplete;
+    }
+
+    void CheckReachable(float dt)
+    {
+        if (!player || IsDead) return;
+        bool pursuing = state == State.Chase || state == State.Attack || state == State.Investigate || state == State.Search;
+        if (!pursuing && Time.time >= ignoreUntil) { playerReachable = rawReachable = true; unreachableTime = 0f; return; }   // not after you: no need to check
+        reachCheckTimer -= dt;
+        if (reachCheckTimer <= 0f)
+        {
+            reachCheckTimer = 0.4f;
+            rawReachable = PlayerReachable();
+        }
+        // settle on an answer first (at the edge of a safe area it can flick back and forth)
+        if (rawReachable == playerReachable) reachFlipTime = 0f;
+        else
+        {
+            reachFlipTime += dt;
+            if (reachFlipTime >= (rawReachable ? 1f : 0.6f)) { playerReachable = rawReachable; reachFlipTime = 0f; }
+        }
+        // while it still can't get to you, it keeps ignoring you (until you come back out)
+        if (!playerReachable && Time.time < ignoreUntil) ignoreUntil = Mathf.Max(ignoreUntil, Time.time + 1f);
+
+        if (!pursuing || playerReachable) { unreachableTime = 0f; return; }
+        unreachableTime += dt;
+        if (unreachableTime < giveUpAfter) return;
+
+        // gives up and heads home
+        unreachableTime = 0f;
+        ignoreUntil = Time.time + 1f;
+        attackers.Remove(this);
+        ReturnHome();
     }
 
     bool InHomeArea(Vector3 p)
@@ -576,11 +639,28 @@ public class ZombieAI : MonoBehaviour
         float r2 = radius * radius;
         foreach (ZombieAI z in All)
             if ((z.transform.position - position).sqrMagnitude <= r2) z.HearNoise(position);
+        SittingZombie.NoiseAt(position, radius);   // sleepers (switched off, so not in the list above)
+    }
+
+    // Straight into a chase after the player, wherever they are (jump scares, ambushes).
+    public void Aggro()
+    {
+        if (IsDead) return;
+        if (!enabled) enabled = true;
+        lastSeenTime = Time.time;
+        if (player) lastKnownPos = player.position;
+        StartChase(true);
     }
 
     public void HearNoise(Vector3 position)
     {
-        if (IsDead || !CanHear(position)) return;
+        if (!enabled)
+        {
+            SittingZombie sz = GetComponent<SittingZombie>();
+            if (sz && sz.Asleep && sz.HearsShot(position, sz.gunshotHearing)) sz.Wake();   // a gunshot close by (not through walls) wakes it
+            return;
+        }
+        if (IsDead || Ignoring || !CanHear(position)) return;
         switch (state)
         {
             case State.Idle:
@@ -602,6 +682,9 @@ public class ZombieAI : MonoBehaviour
 
     void SetState(State s)
     {
+        // a chase just ended (you got away, or left its area): it stays on edge for a while
+        if ((state == State.Chase || state == State.Attack) && s != State.Chase && s != State.Attack && s != State.HitReact)
+            alertUntil = Time.time + stayAlertTime;
         if (s != State.Attack && (state == State.Attack || s != State.Chase)) ReleaseToken();
         if (s != State.Chase) waitingSince = -1f;
         state = s;
@@ -1094,11 +1177,13 @@ public class ZombieAI : MonoBehaviour
     private bool meleeHit, burstNoDismember;
     public void TakeMeleeHit(ZombieHitbox box, Vector3 point, Vector3 direction, float damage)
     {
-        if (!enabled)   // hanging out cold: a shot knocks it off the rope
+        if (!enabled)
         {
             HangingZombie hz = GetComponent<HangingZombie>();
-            if (hz) hz.ShotDown(direction);
-            return;
+            if (hz) { hz.ShotDown(direction); return; }   // hanging out cold: a shot knocks it off the rope
+            SittingZombie sz = GetComponent<SittingZombie>();
+            if (sz && sz.Asleep) sz.WakeNow();               // asleep on a bench: jolted awake, and the hit still lands
+            if (!enabled) return;
         }
         if (eaten) return;   // being absorbed by the boss
         meleeHit = true;
@@ -1109,11 +1194,13 @@ public class ZombieAI : MonoBehaviour
 
     public void TakeHit(ZombieHitbox box, Vector3 point, Vector3 direction, float damage)
     {
-        if (!enabled)   // hanging out cold: a shot knocks it off the rope
+        if (!enabled)
         {
             HangingZombie hz = GetComponent<HangingZombie>();
-            if (hz) hz.ShotDown(direction);
-            return;
+            if (hz) { hz.ShotDown(direction); return; }   // hanging out cold: a shot knocks it off the rope
+            SittingZombie sz = GetComponent<SittingZombie>();
+            if (sz && sz.Asleep) sz.WakeNow();               // asleep on a bench: jolted awake, and the hit still lands
+            if (!enabled) return;
         }
         if (eaten) return;   // being absorbed by the boss
         int r = (int)box.region;
@@ -1485,6 +1572,10 @@ public class ZombieAI : MonoBehaviour
         revives = 0;
         health = maxHealth;
         persistent = false;
+        alertUntil = -1f;
+        ignoreUntil = -1f;
+        unreachableTime = 0f;
+        playerReachable = rawReachable = true;
         hasBurst = false;
         burstTotal = burstBiggest = 0f;
         for (int i = 0; i < 6; i++) { limbDamage[i] = 0f; burst[i] = 0f; }
@@ -1693,6 +1784,7 @@ public class ZombieAI : MonoBehaviour
             Vector3 to = door.Center - transform.position; to.y = 0f;
             if (to.magnitude > doorPushReach + door.Width * 0.5f) continue;
             if (Vector3.Dot(heading, to) <= 0f) continue;
+            if (!door.OnPathOf(agent, doorPushReach + door.Width)) continue;   // only doors it's actually going through
             door.Open(heading.normalized, doorPushStrength);
         }
     }

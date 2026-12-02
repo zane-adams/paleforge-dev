@@ -131,6 +131,7 @@ public class Inventory : MonoBehaviour
         if (IsFull) return false;
         if (source && !item.model) item.model = ModelUtil.MakeTemplate(source, modelStore);
         if (item.model && !item.icon) item.icon = ExamineStage.Instance.RenderIcon(item.model, item.viewRotation);
+        if (item.IsAmmo && item.model) RememberAmmoLook(item);
         items.Add(item);
         // the flashlight needs its hand-held part on the player so F works straight away
         if (item.kind == InventoryItem.Kind.Flashlight) PlayerFlashlight.Get(gameObject);
@@ -303,12 +304,64 @@ public class Inventory : MonoBehaviour
                 description = "",
                 kind = kind
             };
+            GiveAmmoLook(stack);   // a stack made from nothing (a save, unloading a gun) still looks like ammo
             items.Add(stack);
         }
         if (stack.count == count) return;
         stack.count = count;
         if (count <= 0) Remove(stack);
         else Changed?.Invoke();
+    }
+
+    // ---------------- how ammo looks ----------------
+    // Ammo stacks can be made without picking anything up (loading a save, unloading a gun), so the
+    // look of each ammo kind is kept: from the first box you picked up, or from one lying in the level.
+
+    private class AmmoLook { public GameObject model; public Vector3 viewRotation; public string name, description; }
+    private readonly Dictionary<InventoryItem.Kind, AmmoLook> ammoLooks = new Dictionary<InventoryItem.Kind, AmmoLook>();
+
+    void RememberAmmoLook(InventoryItem item)
+    {
+        if (ammoLooks.ContainsKey(item.kind)) return;
+        ammoLooks[item.kind] = new AmmoLook
+        {
+            model = ModelUtil.MakeTemplate(item.model, modelStore),   // its own copy (the stack's goes when it runs out)
+            viewRotation = item.viewRotation,
+            name = item.displayName,
+            description = item.description
+        };
+    }
+
+    void GiveAmmoLook(InventoryItem stack)
+    {
+        if (!ammoLooks.TryGetValue(stack.kind, out AmmoLook look) || !look.model)
+        {
+            // never picked any up: borrow the look of a box of it somewhere in the level
+            ItemPickup src = null;
+            foreach (ItemPickup p in FindObjectsByType<ItemPickup>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (!p || p.kind != stack.kind) continue;
+                bool visible = false;
+                foreach (Renderer r in p.GetComponentsInChildren<Renderer>(true)) if (r.enabled && !(r is SpriteRenderer)) { visible = true; break; }
+                if (!visible) continue;
+                src = p;
+                break;
+            }
+            if (!src) return;
+            look = new AmmoLook
+            {
+                model = ModelUtil.MakeTemplate(src.gameObject, modelStore),
+                viewRotation = src.viewRotation,
+                name = src.itemName,
+                description = src.description
+            };
+            ammoLooks[stack.kind] = look;
+        }
+        stack.model = ModelUtil.MakeTemplate(look.model, modelStore);
+        stack.viewRotation = look.viewRotation;
+        if (!string.IsNullOrEmpty(look.name)) stack.displayName = look.name;
+        if (string.IsNullOrEmpty(stack.description)) stack.description = look.description;
+        if (stack.model && ExamineStage.Instance) stack.icon = ExamineStage.Instance.RenderIcon(stack.model, stack.viewRotation);
     }
 
     public InventoryItem Find(string id)
@@ -407,7 +460,7 @@ public class Inventory : MonoBehaviour
     void Update()
     {
         // safety net: the game says a menu is open but none is, so unpause and carry on
-        if (!IsOpen && !busy && !ExamineView.IsBusy && !DocumentView.IsBusy && !DoorLockView.IsBusy && !YellowGrowth.IsBusy && !FuseBox.IsBusy && !SteamValve.IsBusy && !KeycardReader.IsBusy && GameMenu.Open)
+        if (!IsOpen && !busy && !ExamineView.IsBusy && !DocumentView.IsBusy && !DoorLockView.IsBusy && !YellowGrowth.IsBusy && !FuseBox.IsBusy && !SteamValve.IsBusy && !KeycardReader.IsBusy && !MainMenu.IsOpen && GameMenu.Open)
         {
             stuckTimer += Time.unscaledDeltaTime;
             if (stuckTimer > 0.5f)
@@ -682,6 +735,7 @@ public class Inventory : MonoBehaviour
         bool examine = clickExamine || (kb != null && kb.xKey.wasPressedThisFrame) || (pad != null && pad.buttonWest.wasPressedThisFrame);
 
         bool combine = (kb != null && kb.cKey.wasPressedThisFrame) || (pad != null && pad.buttonNorth.wasPressedThisFrame);
+        bool drop = (kb != null && kb.gKey.wasPressedThisFrame) || (pad != null && pad.rightTrigger.wasPressedThisFrame);
 
         InventoryItem item = selected < items.Count ? items[selected] : null;
         if (item == null) return;
@@ -691,6 +745,7 @@ public class Inventory : MonoBehaviour
             return;
         }
         if (combine && !UseMode) StartCombine(item);
+        else if (drop && !UseMode) Drop(item);
         else if (use) Use(item);
         else if (examine) StartCoroutine(Examine(item));
     }
@@ -747,6 +802,86 @@ public class Inventory : MonoBehaviour
                                        : "You can't use that here.");
                 break;
         }
+    }
+
+    // ---------------- dropping ----------------
+
+    // Puts the item on the floor in front of you (it can be picked up again) and takes it out of the inventory.
+    void Drop(InventoryItem item)
+    {
+        if (item == null) return;
+        if (item.CanEquip && ItemActions.IsEquipped(item.kind, gameObject)) ItemActions.SetEquipped(item.kind, gameObject, false);   // out of your hands first
+
+        Vector3 fwd = transform.forward;
+        fwd.y = 0f;
+        fwd = fwd.sqrMagnitude > 0.0001f ? fwd.normalized : Vector3.forward;
+        Vector3 at = transform.position + fwd * 0.7f;
+        DropInWorld(item, at, Quaternion.LookRotation(fwd).eulerAngles.y + UnityEngine.Random.Range(-25f, 25f));
+
+        Remove(item);
+        if (selected >= items.Count) selected = Mathf.Max(0, items.Count - 1);
+        Play(moveSound ? moveSound : useSound);
+        ShowStatus("Dropped the " + item.displayName + ".");
+    }
+
+    // A pickup in the world for this item, sitting on the floor at 'at'.
+    GameObject DropInWorld(InventoryItem item, Vector3 at, float yaw)
+    {
+        GameObject go;
+        if (item.model)
+        {
+            go = Instantiate(item.model);   // the hidden copy of how it looks
+            go.SetActive(true);
+            go.transform.rotation = Quaternion.Euler(0f, yaw, 0f) * item.model.transform.rotation;
+        }
+        else
+        {
+            // nothing to show it with (e.g. ammo put together in the inventory): a small box
+            go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.transform.localScale = new Vector3(0.16f, 0.09f, 0.11f);
+            go.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            Renderer br = go.GetComponent<Renderer>();
+            Shader sh = Shader.Find("PS1/Lit");
+            if (!sh) sh = Shader.Find("Universal Render Pipeline/Lit");
+            if (br && sh)
+            {
+                Material m = new Material(sh);
+                Color c = item.kind == InventoryItem.Kind.ShotgunAmmo ? new Color(0.45f, 0.12f, 0.08f) : new Color(0.25f, 0.24f, 0.2f);
+                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+                if (m.HasProperty("_Color")) m.SetColor("_Color", c);
+                br.sharedMaterial = m;
+            }
+        }
+        go.name = item.displayName;
+        go.transform.position = at;
+
+        // sit it on the floor
+        float floorY = at.y - 1f;
+        foreach (RaycastHit h in Physics.RaycastAll(at + Vector3.up * 1f, Vector3.down, 4f, ~0, QueryTriggerInteraction.Ignore))
+        {
+            if (h.collider is CharacterController || h.collider.transform.IsChildOf(go.transform)) continue;
+            if (h.rigidbody && !h.rigidbody.isKinematic) continue;
+            if (h.point.y > floorY) floorY = h.point.y;
+        }
+        bool any = false;
+        Bounds b = new Bounds(at, Vector3.zero);
+        foreach (Renderer r in go.GetComponentsInChildren<Renderer>())
+        {
+            if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+        }
+        go.transform.position += Vector3.up * ((floorY + 0.005f) - (any ? b.min.y : at.y));
+
+        ItemPickup pickup = go.AddComponent<ItemPickup>();
+        pickup.itemName = item.displayName;
+        pickup.description = item.description;
+        pickup.kind = item.kind;
+        pickup.viewRotation = item.viewRotation;
+        pickup.ammoAmount = Mathf.Max(1, item.count);
+        pickup.knifeDurability = item.HasDurability ? Mathf.Max(1f, item.durability) : 100f;
+        pickup.healAmount = item.healAmount > 0f ? item.healAmount : 100f;
+        pickup.showExamineScreen = false;   // you've seen it already
+        pickup.promptMessage = "";
+        return go;
     }
 
     IEnumerator Examine(InventoryItem item)
@@ -875,8 +1010,8 @@ public class Inventory : MonoBehaviour
         string useWord = "Use";
         if (cur != null && cur.CanEquip) useWord = ItemActions.IsEquipped(cur.kind, gameObject) ? "Put Away" : "Equip";
         hints.Content = InputHints.UsingGamepad
-            ? "{LStick}  Select          {Cross}  " + useWord + "          {Square}  Examine          {Triangle}  Combine          {Circle}  Close"
-            : "WASD / MOUSE  Select          E / CLICK  " + useWord + "          X / RIGHT CLICK  Examine          C  Combine          TAB  Close";
+            ? "{LStick}  Select          {Cross}  " + useWord + "          {Square}  Examine          {Triangle}  Combine          {R2}  Drop          {Circle}  Close"
+            : "WASD / MOUSE  Select          E / CLICK  " + useWord + "          X / RIGHT CLICK  Examine          C  Combine          G  Drop          TAB  Close";
 
         statusTimer -= Time.unscaledDeltaTime;
         status.Alpha = statusTimer > 0f ? 1f : 0f;

@@ -23,6 +23,8 @@ public class InputManager : MonoBehaviour
     [Tooltip("Small stick movements below this are ignored (stops drift).")]
     [Range(0f, 0.5f)] public float stickDeadzone = 0.15f;
     public bool invertStickY = false;
+    [Tooltip("Mouse up looks down (set from the Settings menu).")]
+    public bool invertMouseY = false;
 
     private PlayerMotor motor;
     private PlayerLook look;
@@ -64,6 +66,7 @@ public class InputManager : MonoBehaviour
     private void LateUpdate()
     {
         Vector2 input = onFoot.Look.ReadValue<Vector2>();
+        if (invertMouseY) input.y = -input.y;
         if (onFoot.enabled) input += StickLook();
         look.ProcessLook(input);
     }
