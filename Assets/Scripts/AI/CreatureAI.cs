@@ -162,6 +162,14 @@ public class CreatureAI : MonoBehaviour
     [Tooltip("Won't come back to the same wall for this many seconds.")]
     public float reinspectCooldown = 20f;
 
+    [Header("Player Out Of Reach")]
+    [Tooltip("When the player is somewhere it can't walk to (no NavMesh there), it gives up and walks away instead of pacing at the edge.")]
+    public bool leaveWhenUnreachable = true;
+    [Tooltip("Seconds of not being able to reach the player before it gives up.")]
+    public float giveUpAfter = 2f;
+    [Tooltip("How far away it heads when it gives up (metres).")]
+    public float leaveDistance = 15f;
+
     [Header("Wander")]
     public float wanderRadius = 12f;
     public Vector2 wanderPause = new Vector2(2f, 5f);
@@ -187,6 +195,11 @@ public class CreatureAI : MonoBehaviour
     private Quaternion homeRotation;
     private Vector3 lastKnownPos;
     private float lastSeenTime = -999f;
+    private bool playerReachable = true;
+    private bool rawReachable = true;
+    private float reachFlipTime;
+    private float reachCheckTimer, unreachableTime, ignoreUntil;
+    private NavMeshPath reachPath;
     private float stateTimer, waitTimer, repathTimer;
     private bool canSee;
 
@@ -300,6 +313,9 @@ public class CreatureAI : MonoBehaviour
 
         lastSeenTime = -999f;
         nextAttackTime = 0f;
+        ignoreUntil = 0f;
+        unreachableTime = 0f;
+        playerReachable = rawReachable = true;
         canSee = false;
         targetWall = null;
         targetDoor = null;
@@ -331,9 +347,12 @@ public class CreatureAI : MonoBehaviour
         {
             lastSeenTime = Time.time;
             lastKnownPos = player.position;
-            if (state == State.Wander || state == State.Investigate || state == State.Search || state == State.InspectWall)
+            bool ignoring = Time.time < ignoreUntil && !playerReachable;   // gave up: it can't get to you there
+            if (!ignoring && (state == State.Wander || state == State.Investigate || state == State.Search || state == State.InspectWall))
                 EnterState(State.Chase);
         }
+
+        if (leaveWhenUnreachable && player) CheckReachable(dt);
 
         // now and then, go check a wall near the player
         if (canInspectWalls && (state == State.Wander || state == State.Search) && Time.time >= confusedUntil)
@@ -372,7 +391,7 @@ public class CreatureAI : MonoBehaviour
                 }
                 else
                 {
-                    door.Open(door.Center - transform.position, 0.6f);
+                    door.Open(door.Center - transform.position, 1f);   // a firm shove: wide enough for him to get through
                 }
             }
         }
@@ -398,11 +417,89 @@ public class CreatureAI : MonoBehaviour
     }
 
     // Call this from gunshots, footsteps, thrown objects, etc.
+    // He knows exactly where you are and comes straight for you (an ambush): smashes any shut door
+    // in the way instead of politely pushing it, and doesn't give up straight away.
+    public void Hunt(Vector3 position)
+    {
+        ignoreUntil = 0f;
+        unreachableTime = 0f;
+        playerReachable = rawReachable = true;
+        reachFlipTime = 0f;
+        lastKnownPos = position;
+        lastSeenTime = Time.time;   // counts as having just seen you, so doors get kicked in
+        EnterState(State.Investigate);
+    }
+
     public void HearNoise(Vector3 position)
     {
+        if (Time.time < ignoreUntil && !playerReachable) return;   // gave up on you for now
         if (state != State.Wander && state != State.Search && state != State.Investigate) return;
         lastKnownPos = position;
         EnterState(State.Investigate);
+    }
+
+    // ---------------- Player out of reach ----------------
+
+    // Can it walk to the player? (The player is standing on the NavMesh, and there's a full path there.)
+    private bool PlayerReachable()
+    {
+        if (!agent.isOnNavMesh) return true;
+        if (!NavMesh.SamplePosition(player.position, out NavMeshHit hit, 1.5f, agent.areaMask)) return false;   // off the NavMesh
+        Vector3 gap = hit.position - player.position;
+        if (Mathf.Abs(gap.y) > 1.5f) return false;
+        if (reachPath == null) reachPath = new NavMeshPath();
+        if (!agent.CalculatePath(hit.position, reachPath)) return false;
+        return reachPath.status == NavMeshPathStatus.PathComplete;
+    }
+
+    private void CheckReachable(float dt)
+    {
+        reachCheckTimer -= dt;
+        if (reachCheckTimer <= 0f)
+        {
+            reachCheckTimer = 0.3f;
+            rawReachable = PlayerReachable();
+        }
+        // settle on an answer before acting on it: right at the edge of a safe area the raw answer can
+        // flick back and forth every check, which had him switching between chasing and leaving
+        if (rawReachable == playerReachable) reachFlipTime = 0f;
+        else
+        {
+            reachFlipTime += dt;
+            if (reachFlipTime >= (rawReachable ? 1f : 0.6f)) { playerReachable = rawReachable; reachFlipTime = 0f; }
+        }
+        // while it can't get to you, it keeps ignoring you (until you come back out)
+        if (!playerReachable && Time.time < ignoreUntil) ignoreUntil = Mathf.Max(ignoreUntil, Time.time + 1f);
+
+        bool pursuing = state == State.Chase || state == State.Investigate;
+        if (!pursuing || playerReachable || canSmashWalls && TrySmashPossible())
+        {
+            unreachableTime = 0f;
+            return;
+        }
+        unreachableTime += dt;
+        if (unreachableTime >= giveUpAfter) GiveUp();
+    }
+
+    // (a breakable wall in the way still counts as a way through)
+    private bool TrySmashPossible() => state == State.SmashWall;
+
+    // Turns away and walks off somewhere far from the player.
+    private void GiveUp()
+    {
+        unreachableTime = 0f;
+        ignoreUntil = Time.time + 1f;
+        EnterState(State.Wander);
+        if (!agent.isOnNavMesh) return;
+        Vector3 away = home;
+        float best = (home - player.position).sqrMagnitude;
+        for (int i = 0; i < 12; i++)
+        {
+            if (!RandomNavPoint(transform.position, leaveDistance, out Vector3 p)) continue;
+            float d = (p - player.position).sqrMagnitude;
+            if (d > best) { best = d; away = p; }
+        }
+        agent.SetDestination(away);
     }
 
     // ---------------- States ----------------
@@ -793,6 +890,7 @@ public class CreatureAI : MonoBehaviour
             float dist = to.magnitude;
             if (dist > bestDist) continue;
             if (dist > 0.3f && Vector3.Angle(heading, to) > 60f) continue;
+            if (!d.OnPathOf(agent, doorReach + d.Width)) continue;   // only doors his route goes through
 
             best = d;
             bestDist = dist;

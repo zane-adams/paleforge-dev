@@ -1,0 +1,8 @@
+Locker sounds (all CC0 / public domain), from the CC0-Public-Domain-Sounds collection
+https://github.com/lavenderdotpet/CC0-Public-Domain-Sounds
+
+locker_open: "100 CC0 wood/metal SFX" metal_open_01 (pitched down)
+locker_close: "100 CC0 wood/metal SFX" metal_close_01
+locker_burst: "100 CC0 wood/metal SFX" metal_slam_01 + metal_hit_02 + metal_sheet_02 layered
+
+Converted to mono, trimmed and loudness matched. No attribution required.

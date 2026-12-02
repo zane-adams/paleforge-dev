@@ -1,0 +1,11 @@
+newmtl wood
+Kd 0.4 0.25 0.15
+map_Kd ../Textures/wood_dark.png
+
+newmtl door
+Kd 0.35 0.2 0.12
+map_Kd ../Textures/wood_door.png
+
+newmtl brass
+Kd 0.75 0.6 0.3
+

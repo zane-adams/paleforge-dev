@@ -36,6 +36,7 @@ public class PS1HUD : MonoBehaviour
         foreach (Canvas canvas in FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
             if (!canvas.isRootCanvas) continue;
+            if (canvas.GetComponent<KeepUICrisp>()) continue;   // wants to stay sharp (e.g. the main menu)
 
             // Screen Space - Overlay is drawn after every camera effect; Screen Space - Camera is drawn
             // by the camera itself, so the PS1 screen effect pixelates it too.
@@ -62,3 +63,6 @@ public class PS1HUD : MonoBehaviour
         }
     }
 }
+
+// Put on a canvas to keep it out of the PS1 screen effect: it stays sharp, drawn straight on the screen.
+public class KeepUICrisp : MonoBehaviour { }

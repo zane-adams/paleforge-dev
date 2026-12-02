@@ -120,6 +120,17 @@ public class Intercom : Interactable
     [Tooltip("The whole conversation. Right-click the component header > Reset Conversation to restore the default.")]
     public List<Node> conversation = DefaultConversation();
 
+    // Bumped when the built-in conversation changes, so intercoms already in a scene pick up the new one.
+    const int ConversationVersion = 2;
+    [SerializeField, HideInInspector] int conversationVersion;   // 0 in older scenes
+
+    void UpgradeConversation()
+    {
+        if (conversationVersion >= ConversationVersion) return;
+        conversation = DefaultConversation();
+        conversationVersion = ConversationVersion;
+    }
+
     [Header("Sounds (optional)")]
     [Tooltip("Pressing the call button / the line connecting.")]
     public AudioClip connectSound;
@@ -174,6 +185,7 @@ public class Intercom : Interactable
 
     void Awake()
     {
+        UpgradeConversation();
         promptMessage = ""; // no on-screen prompt
 
         arrow = GetComponent<InteractArrow>();
@@ -716,6 +728,7 @@ public class Intercom : Interactable
     // show up in the Inspector and Scene view.
     void OnValidate()
     {
+        UpgradeConversation();
         if (!cellDoor || Application.isPlaying) return;
         Transform door = cellDoor;
         SlidingDoor.Direction dir = doorSlideDirection;
@@ -760,6 +773,7 @@ public class Intercom : Interactable
         UnityEditor.Undo.RecordObject(this, "Reset Conversation");
 #endif
         conversation = DefaultConversation();
+        conversationVersion = ConversationVersion;
     }
 
     void OnDrawGizmosSelected()
@@ -788,95 +802,69 @@ public class Intercom : Interactable
         // ---- first contact ----
         var intro = N(list, "intro");
         intro.lines.Add(Fx("*static*"));
-        intro.lines.Add(G("Hello? Is anyone alive in there? Anyone at all?"));
-        intro.lines.Add(G("I can see the call light on your panel. Patient Wing. If you can hear me, hold the button and talk."));
+        intro.lines.Add(G("Hello? Is anyone alive in there?"));
+        intro.lines.Add(G("Your call light's on. If you can hear me, hold the button and talk."));
         intro.choices.Add(new Choice("I'm here. Where am I?", "where", 1));
         intro.choices.Add(new Choice("Who is this?", "who", 1));
         intro.choices.Add(new Choice("Open this door.", "demand", 0));
 
         var where = N(list, "where");
-        where.lines.Add(G("You're in the Patient Wing. Jaune Asylum. You... don't know that?"));
-        where.lines.Add(G("Okay. Okay, you're alive. That's what matters right now."));
+        where.lines.Add(G("Patient Wing. Jaune Asylum. You don't know that?"));
         where.next = "name";
 
         var who = N(list, "who");
-        who.lines.Add(G("Emile Garde. Night security. I'm locked in the main security office."));
-        who.lines.Add(G("I've been watching the cameras all night. You're the first one who's actually answered me."));
+        who.lines.Add(G("Emile Garde. Night security. I'm sealed in the security office."));
         who.next = "name";
 
         var demand = N(list, "demand");
-        demand.lines.Add(G("Easy. I'm not popping doors just because somebody asks. Not tonight."));
-        demand.lines.Add(G("First tell me who I'm talking to."));
+        demand.lines.Add(G("Easy. I don't open doors for strangers. Not tonight."));
         demand.next = "name";
 
         // ---- who are you? ----
         var name = N(list, "name");
-        name.lines.Add(G("What's your name? Are you staff, or a patient?"));
-        name.choices.Add(new Choice("I don't know. I can't remember anything.", "amnesia", 1));
-        name.choices.Add(new Choice("There's an ID card in my pocket.", "card", 1));
+        name.lines.Add(G("Who am I talking to? Staff, or a patient?"));
+        name.choices.Add(new Choice("I can't remember. There's an ID card in my pocket.", "card", 1));
         name.choices.Add(new Choice("Does it matter?", "matter", -1));
 
-        var amnesia = N(list, "amnesia");
-        amnesia.lines.Add(G("You can't remember? Did you hit your head?"));
-        amnesia.lines.Add(G("Check your pockets. Staff carry ID. Patients don't."));
-        amnesia.next = "card";
-
         var card = N(list, "card");
-        card.lines.Add(new Line("...It says Rodin Reverie. Clinical Researcher. The photo's smeared with something yellow.", Speaker.Player));
-        card.lines.Add(G("Reverie... Research staff. I've seen that name on the roster."));
-        card.lines.Add(G("So what's a researcher doing locked inside a patient room?"));
-        card.choices.Add(new Choice("I wish I knew. I just woke up here.", "honest", 1));
-        card.choices.Add(new Choice("Maybe someone put me here.", "someone", 1));
+        card.lines.Add(new Line("...Rodin Reverie. Clinical Researcher. The photo's smeared with something yellow.", Speaker.Player));
+        card.lines.Add(G("Research staff. So why are you locked in a patient room?"));
+        card.choices.Add(new Choice("I wish I knew. I just woke up here.", "lockdown", 1));
         card.choices.Add(new Choice("Ask me that again and I stop talking.", "hostile", -2));
 
         var matter = N(list, "matter");
-        matter.lines.Add(G("It matters to me. Everyone in this building is either locked up for a reason or acting like they should be."));
+        matter.lines.Add(G("It matters to me. Nobody in this building is acting right tonight."));
         matter.next = "name";
 
-        var honest = N(list, "honest");
-        honest.lines.Add(G("...Yeah. Nobody's making sense tonight. Why should you be any different."));
-        honest.next = "lockdown";
-
-        var someone = N(list, "someone");
-        someone.lines.Add(G("Wouldn't surprise me. Nothing about last night would surprise me anymore."));
-        someone.next = "lockdown";
-
         var hostile = N(list, "hostile");
-        hostile.lines.Add(G("Fine. Sit in there and think it over. I don't open doors for people who threaten me."));
+        hostile.lines.Add(G("Fine. Sit in there and think it over."));
         hostile.endConversation = true;
 
         // ---- what he knows (not much) ----
         var lockdown = N(list, "lockdown");
-        lockdown.lines.Add(G("Around midnight every alarm in the place went off at once. The lights went yellow."));
-        lockdown.lines.Add(G("Then every door and window in the building sealed itself. Full lockdown. Phones are dead."));
-        lockdown.lines.Add(G("Nobody outside knows a thing. And the people in here... they're not right."));
-        lockdown.lines.Add(G("Staff, patients, doctors. Wandering the halls like sleepwalkers. They don't answer. They don't stop."));
+        lockdown.lines.Add(G("At midnight every alarm went off, the lights went yellow and every door sealed. Full lockdown."));
+        lockdown.lines.Add(G("And the people in here aren't right anymore. They just wander. They don't answer."));
         lockdown.next = "trust";
 
         // ---- the question that matters ----
         var trustQ = N(list, "trust");
-        trustQ.lines.Add(G("I can force the release on your door. One door. The system might not let me do it twice."));
-        trustQ.lines.Add(G("So tell me straight. If I let you out, what are you going to do?"));
-        trustQ.choices.Add(new Choice("Help you. You're the only other sane voice in here.", "check", 2));
+        trustQ.lines.Add(G("I can force your door once. If I let you out, what are you going to do?"));
+        trustQ.choices.Add(new Choice("Help you. You're the only sane voice in here.", "check", 2));
         trustQ.choices.Add(new Choice("Find out what happened to me.", "me", 1));
-        trustQ.choices.Add(new Choice("Get out of this place. With or without you.", "selfish", 0));
+        trustQ.choices.Add(new Choice("Get out of this place.", "selfish", 0));
         trustQ.choices.Add(new Choice("What's wrong with the people out there?", "wrong", 0));
 
         var me = N(list, "me");
-        me.lines.Add(G("Fair enough. I'd want to know too."));
-        me.lines.Add(G("Just remember who opened the door for you."));
+        me.lines.Add(G("Fair enough. Just remember who opened the door for you."));
         me.next = "check";
 
         var selfish = N(list, "selfish");
-        selfish.lines.Add(G("There is no out. Every exit sealed itself. Nobody leaves until that lockdown lifts."));
-        selfish.lines.Add(G("And I can't lift it from in here. I need somebody on the floor."));
+        selfish.lines.Add(G("There is no out. Every exit is sealed, and I need somebody on the floor to lift it."));
         selfish.next = "trust";
 
         var wrong = N(list, "wrong");
-        wrong.lines.Add(G("I don't know. Some kind of sickness? Something in the air?"));
-        wrong.lines.Add(G("There's yellow paint on everything. Walls, floors, the camera lenses. I never see who's doing it."));
-        wrong.lines.Add(G("Some of them are dragging things toward the West Wing. Paintings. Furniture. People."));
-        wrong.lines.Add(G("And there's singing over the PA. It comes and goes. I can't find where it's coming from."));
+        wrong.lines.Add(G("I don't know. There's yellow paint on everything, and singing over the PA I can't trace."));
+        wrong.lines.Add(G("Some of them are dragging things toward the West Wing. Furniture. People."));
         wrong.next = "trust";
 
         var check = N(list, "check");
@@ -885,14 +873,12 @@ public class Intercom : Interactable
         check.trustFail = "unsure";
 
         var unsure = N(list, "unsure");
-        unsure.lines.Add(G("I don't know, Reverie. You being in that room doesn't sit right with me."));
-        unsure.lines.Add(G("Give me a reason to trust you."));
+        unsure.lines.Add(G("I don't know, Reverie. Give me a reason to trust you."));
         unsure.next = "trust";
 
         var open = N(list, "open");
-        open.lines.Add(G("...Alright. Alright. I'm doing this."));
-        open.lines.Add(G("Releasing your door now. I'll be watching you on the cameras."));
-        open.lines.Add(G("And listen. If you see something big coming down the hall, don't stop to look at it. Just run."));
+        open.lines.Add(G("...Alright. Releasing your door. I'll be watching on the cameras."));
+        open.lines.Add(G("If you see something big coming down the hall, don't look at it. Just run."));
         open.lines.Add(Fx("*clunk*"));
         open.earnsTrust = true;
         open.endConversation = true;

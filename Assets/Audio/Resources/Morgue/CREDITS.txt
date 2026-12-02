@@ -1,0 +1,9 @@
+Morgue locker sounds (all CC0 / public domain), from the CC0-Public-Domain-Sounds collection
+https://github.com/lavenderdotpet/CC0-Public-Domain-Sounds
+
+morgue_tray_roll_loop: "30 CC0 SFX loops" rolling (low-passed)
+morgue_door_creak: "100 CC0 SFX" door_01
+morgue_latch_shut: "100 CC0 wood/metal SFX" metal_close_01
+morgue_latch_open: "100 CC0 wood/metal SFX" metal_open_01
+
+Converted to mono, trimmed and loudness matched. No attribution required.

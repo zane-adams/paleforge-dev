@@ -1,0 +1,7 @@
+newmtl brass
+Kd 0.45 0.35 0.15
+
+newmtl canvas
+Kd 0.4 0.4 0.3
+map_Kd ../Textures/painting_canvas.png
+
