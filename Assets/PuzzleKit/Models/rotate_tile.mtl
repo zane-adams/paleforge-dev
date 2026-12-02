@@ -1,0 +1,4 @@
+newmtl stone
+Kd 0.5 0.5 0.48
+map_Kd ../Textures/concrete_wall.png
+

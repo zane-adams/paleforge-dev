@@ -1,0 +1,6 @@
+newmtl glass
+Kd 0.75 0.8 0.7
+
+newmtl brass
+Kd 0.75 0.6 0.3
+

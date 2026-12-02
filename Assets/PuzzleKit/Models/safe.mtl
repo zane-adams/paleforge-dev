@@ -1,0 +1,10 @@
+newmtl metal
+Kd 0.6 0.6 0.6
+map_Kd ../Textures/metal_safe.png
+
+newmtl brass
+Kd 0.75 0.6 0.3
+
+newmtl dark
+Kd 0.15 0.15 0.15
+
