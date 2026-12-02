@@ -8,7 +8,7 @@ using UnityEngine.AI;
 // snaps it back shut. It measures itself from its meshes and builds its own upright hinge at runtime,
 // so the model's pivot, axes and import rotation don't matter.
 // Locked: it won't move for the player or enemies. Press E on it to try it (see DoorLock.cs).
-// Two doors under the same parent, side by side, are a double door: they lock and unlock together.
+// Double doors: tick "Is Double Door" on BOTH halves (same parent, side by side). They lock and unlock together.
 public class Door : MonoBehaviour
 {
     public enum HingeSide { Left, Right }
@@ -49,6 +49,10 @@ public class Door : MonoBehaviour
     [Tooltip("Pull while drifting shut. Much lower than Band Stiffness for a slow, heavy creak.")]
     public float driftStiffness = 3f;
     public float driftDamping = 3f;
+
+    [Header("Double Door")]
+    [Tooltip("Tick on BOTH halves of a double door (same parent, side by side). Otherwise this door never pairs with a neighbour, so locking it won't affect any other door.")]
+    public bool isDoubleDoor = false;
 
     [Header("Lock")]
     [Tooltip("Locked doors don't open for the player or enemies. Press E on one to try it.")]
@@ -182,6 +186,7 @@ public class Door : MonoBehaviour
     private float angle, angularVelocity;
     private bool blastedOpen;
     private bool drifting;
+    private bool openSoundArmed = true;   // plays the open sound once per opening
     private float blastTimer;
 
     private Collider[] colliders;
@@ -278,11 +283,12 @@ public class Door : MonoBehaviour
         }
         agents = FindObjectsByType<NavMeshAgent>(FindObjectsSortMode.None);
 
-        // a double door: another door under the same parent, right next to this one
+        // a double door: another double door under the same parent, right next to this one.
+        // Only doors with "Is Double Door" ticked ever pair up.
         partners.Clear();
-        if (originalParent)
+        if (originalParent && isDoubleDoor)
             foreach (Door d in All)
-                if (d && d != this && d.originalParent == originalParent && d.hinge
+                if (d && d != this && d.isDoubleDoor && d.originalParent == originalParent && d.hinge
                     && FlatDistance(d.Center, Center) < (d.Width + Width) * 0.75f + 0.3f) partners.Add(d);
         foreach (Door d in partners) if (d.locked) locked = true;   // either half locked = both locked
         ApplyLock();
@@ -485,7 +491,6 @@ public class Door : MonoBehaviour
     {
         if (IsOpen || locked) return;
         Kick(pushDirection, pushSpeed * strength);
-        if (openSound) AudioSource.PlayClipAtPoint(openSound, Center, volume);
     }
 
     // Violent open: slams to the stop and bounces.
@@ -504,6 +509,7 @@ public class Door : MonoBehaviour
         angle = angularVelocity = 0f;
         blastedOpen = false;
         drifting = false;
+        openSoundArmed = true;
         if (hinge) hinge.localRotation = hingeBaseRotation;
     }
 
@@ -580,6 +586,18 @@ public class Door : MonoBehaviour
 
         float before = angle;
         angle += angularVelocity * dt;
+
+        // play the open sound once when the door starts swinging open (not for blasts, they have their own sound)
+        if (openSoundArmed && Mathf.Abs(angle) > 4f)
+        {
+            openSoundArmed = false;
+            if (openSound && !blastedOpen)
+                AudioSource.PlayClipAtPoint(openSound, Center, volume);
+        }
+        else if (!openSoundArmed && Mathf.Abs(angle) < 1f)
+        {
+            openSoundArmed = true;   // door is shut again, ready for next time
+        }
 
         if (Mathf.Abs(angle) > maxSwing)
         {
@@ -778,4 +796,4 @@ public class Door : MonoBehaviour
         Gizmos.DrawLine(h, h + up);
         Gizmos.DrawSphere(h, 0.06f);
     }
-}
+}

@@ -1,0 +1,16 @@
+newmtl wood
+Kd 0.4 0.25 0.15
+map_Kd ../Textures/wood_dark.png
+
+newmtl book0
+Kd 0.35 0.08 0.06
+
+newmtl book1
+Kd 0.12 0.2 0.3
+
+newmtl book2
+Kd 0.2 0.28 0.12
+
+newmtl book3
+Kd 0.4 0.32 0.16
+

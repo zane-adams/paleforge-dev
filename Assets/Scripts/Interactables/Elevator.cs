@@ -5,6 +5,9 @@ using UnityEngine;
 // The car never really moves. When you ride it the doors close, it rumbles and shakes, and you're
 // moved to the exact same spot in the other elevator, whose doors then open. Built identically, you can't tell.
 //
+// AUTO RIDE: tick "Auto Ride", drag any object into "Destination". When the player steps inside the car
+// the doors close behind them, the car rumbles, and they're moved to the Destination (position + facing).
+//
 // Setup:
 //   1. Put Elevator on the root of each elevator (same model, same layout on both floors).
 //   2. Set Floor on each (Ground / Basement) and drag the other one into Other Elevator.
@@ -31,6 +34,19 @@ public class Elevator : MonoBehaviour
     public Elevator otherElevator;
     [Tooltip("The car starts at this floor (tick it on one of the two).")]
     public bool startsHere = false;
+
+    [Header("Auto Ride (doors close behind you, then you're taken somewhere)")]
+    [Tooltip("On: walking into the car closes the doors and sends you to the Destination.")]
+    public bool autoRide = false;
+    [Tooltip("Where the player ends up. Create an empty object, place it where you want them to stand, " +
+             "and rotate it (blue arrow) to the way they should face. Put it where the player's feet are.")]
+    public Transform destination;
+    [Tooltip("Seconds after stepping inside before the doors close.")]
+    public float enterDelay = 0.8f;
+    [Tooltip("If the destination is inside another Elevator, its doors open with a ding when you arrive.")]
+    public bool openDestinationDoors = true;
+    [Tooltip("Seconds after you leave before this car's doors reopen, ready for next time.")]
+    public float reopenAfterRide = 3f;
 
     [Header("Doors")]
     public DoorPanel[] doors = new DoorPanel[0];
@@ -68,11 +84,13 @@ public class Elevator : MonoBehaviour
     private float doorT;            // 0 = closed, 1 = open
     private float doorTarget;
     private float outsideTime;
+    private float enteredTime;
     private Transform player;
     private CharacterController cc;
     private PlayerLook look;
     private AudioSource worldSource, rideSource, motorSource;
     private Coroutine motorFade;
+    private Coroutine doorRoutine;
 
     // ======================================================================
     // Setup
@@ -105,11 +123,16 @@ public class Elevator : MonoBehaviour
             look = player.GetComponentInChildren<PlayerLook>();
             if (!look) look = player.GetComponentInParent<PlayerLook>();
         }
-        if (!otherElevator) Debug.LogWarning($"Elevator '{name}': drag the elevator on the other floor into Other Elevator.", this);
+        if (!otherElevator && !(autoRide && destination))
+            Debug.LogWarning($"Elevator '{name}': drag the elevator on the other floor into Other Elevator.", this);
+        if (autoRide && !destination)
+            Debug.LogWarning($"Elevator '{name}': Auto Ride is on but no Destination is set.", this);
 
         CarHere = startsHere;
         // neither ticked: the car starts on the ground floor
         if (!startsHere && otherElevator && !otherElevator.startsHere && floor == Floor.Ground) CarHere = true;
+        // an auto-ride car always waits where it is
+        if (autoRide && destination) CarHere = true;
         doorT = doorTarget = 0f;
         ApplyDoors();
     }
@@ -164,7 +187,7 @@ public class Elevator : MonoBehaviour
     public void Call()
     {
         if (Busy) return;
-        if (CarHere) { if (!DoorsOpen) StartCoroutine(OpenRoutine(true)); return; }
+        if (CarHere) { if (!DoorsOpen) StartDoorRoutine(OpenRoutine(true)); return; }
         if (otherElevator) StartCoroutine(ComeHere());
     }
 
@@ -179,7 +202,7 @@ public class Elevator : MonoBehaviour
             if (otherElevator) otherElevator.CarHere = false;
         }
         if (!CarHere) return;
-        if (target == floor) { if (!DoorsOpen) StartCoroutine(OpenRoutine(false)); return; }
+        if (target == floor) { if (!DoorsOpen) StartDoorRoutine(OpenRoutine(false)); return; }
         if (!otherElevator) return;
         pressedFrom = player ? player.position : Vector3.zero;
         StartCoroutine(Ride());
@@ -198,15 +221,28 @@ public class Elevator : MonoBehaviour
     }
 
     // ======================================================================
-    // Every frame: doors close on their own once you've left
+    // Every frame: auto ride, and doors close on their own once you've left
     // ======================================================================
 
     void Update()
     {
-        if (!CarHere || Busy || doorT <= 0f) { outsideTime = 0f; return; }
+        // Auto Ride: step inside and the doors shut behind you
+        if (autoRide && destination && CarHere && !Busy && PlayerInside())
+        {
+            enteredTime += Time.deltaTime;
+            if (enteredTime >= enterDelay)
+            {
+                enteredTime = 0f;
+                StartCoroutine(AutoRide());
+                return;
+            }
+        }
+        else enteredTime = 0f;
+
+        if (!CarHere || Busy || doorRoutine != null || doorT <= 0f) { outsideTime = 0f; return; }
         if (PlayerInside() || PlayerInDoorway()) outsideTime = 0f;
         else outsideTime += Time.deltaTime;
-        if (outsideTime >= closeDelay) StartCoroutine(CloseRoutine());
+        if (outsideTime >= closeDelay) StartDoorRoutine(CloseRoutine());
     }
 
     public bool PlayerInside()
@@ -239,6 +275,18 @@ public class Elevator : MonoBehaviour
     // ======================================================================
     // Doors
     // ======================================================================
+
+    void StartDoorRoutine(IEnumerator routine)
+    {
+        if (doorRoutine != null) StopCoroutine(doorRoutine);
+        doorRoutine = StartCoroutine(RunDoorRoutine(routine));
+    }
+
+    IEnumerator RunDoorRoutine(IEnumerator routine)
+    {
+        yield return routine;
+        doorRoutine = null;
+    }
 
     IEnumerator OpenRoutine(bool ding)
     {
@@ -286,7 +334,7 @@ public class Elevator : MonoBehaviour
     // Shuts the doors straight away (the car is being sent somewhere else).
     void SnapClosed()
     {
-        StopAllCoroutines();
+        if (doorRoutine != null) { StopCoroutine(doorRoutine); doorRoutine = null; }
         doorT = doorTarget = 0f;
         ApplyDoors();
         Busy = false;
@@ -305,9 +353,8 @@ public class Elevator : MonoBehaviour
         // the car leaves the other floor (closing its doors first)
         if (other.CarHere && other.doorT > 0f)
         {
-            other.StopAllCoroutines();
             other.Busy = true;
-            yield return other.StartCoroutine(other.MoveDoors(0f));
+            yield return other.StartCoroutine(other.CloseRoutine());
         }
         other.Busy = false;
         other.CarHere = false;
@@ -326,6 +373,89 @@ public class Elevator : MonoBehaviour
         yield return MoveDoors(1f);
         outsideTime = 0f;
         Busy = false;
+    }
+
+    // ======================================================================
+    // Auto Ride: doors close behind the player, then they're taken to the Destination
+    // ======================================================================
+
+    IEnumerator AutoRide()
+    {
+        Busy = true;
+        yield return MoveDoors(0f);
+
+        // stepped back out before the doors shut: cancel
+        if (!PlayerInside())
+        {
+            Busy = false;
+            yield break;
+        }
+
+        // lurch, then the motor rumbles and the car shakes
+        yield return new WaitForSeconds(0.35f);
+        Play(rideSource, startSound, 0.9f);
+        Jolt();
+        motorSource.spatialBlend = 0f;
+        StartMotor(1f);
+
+        float t = 0f, nextShake = 0f;
+        bool moved = false;
+        while (t < rideTime)
+        {
+            t += Time.deltaTime;
+            if (t >= nextShake)
+            {
+                nextShake = t + 0.12f;
+                if (look) look.AddTremor(rideShake);
+            }
+            // halfway, with the doors shut: move the player to the destination
+            if (!moved && t >= rideTime * 0.5f)
+            {
+                moved = true;
+                MovePlayerToDestination();
+            }
+            yield return null;
+        }
+        if (!moved) MovePlayerToDestination();
+
+        StopMotor();
+        Play(rideSource, stopSound, 0.9f);
+        Jolt();
+        yield return new WaitForSeconds(0.6f);
+
+        // if the destination is inside another elevator, open its doors
+        if (openDestinationDoors && destination)
+        {
+            Elevator destElevator = destination.GetComponentInParent<Elevator>();
+            if (!destElevator && otherElevator) destElevator = otherElevator;
+            if (destElevator && destElevator != this)
+            {
+                destElevator.CarHere = true;
+                destElevator.Busy = true;
+                yield return destElevator.StartCoroutine(destElevator.OpenRoutine(true));
+            }
+        }
+
+        // this car resets, doors reopen, ready for the next rider
+        yield return new WaitForSeconds(reopenAfterRide);
+        yield return MoveDoors(1f);
+        outsideTime = 0f;
+        Busy = false;
+    }
+
+    void MovePlayerToDestination()
+    {
+        if (!player || !destination) return;
+        float pitch = look ? look.Pitch : 0f;
+
+        if (cc) cc.enabled = false;   // a CharacterController blocks teleporting while it's on
+        player.position = destination.position;
+        if (cc) cc.enabled = true;
+
+        float yaw = destination.eulerAngles.y;
+        if (look) look.SnapRotation(yaw, pitch);
+        else player.rotation = Quaternion.Euler(0f, yaw, 0f);
+        if (look) look.AddTremor(rideShake * 2f);   // keep it shaking through the swap
     }
 
     // ======================================================================
@@ -385,8 +515,8 @@ public class Elevator : MonoBehaviour
         CarHere = false;
         Busy = false;
         to.CarHere = true;
-        to.Busy = false;
-        to.StartCoroutine(to.OpenRoutine(true));
+        to.Busy = true;
+        yield return to.StartCoroutine(to.OpenRoutine(true));
     }
 
     void Jolt()
@@ -475,6 +605,14 @@ public class Elevator : MonoBehaviour
         {
             Gizmos.color = new Color(0.4f, 0.8f, 1f, 0.6f);
             Gizmos.DrawLine(transform.position, otherElevator.transform.position);
+        }
+        if (autoRide && destination)
+        {
+            // magenta: where the player will be sent, and the way they'll face
+            Gizmos.color = Color.magenta;
+            Gizmos.DrawLine(transform.position, destination.position);
+            Gizmos.DrawWireSphere(destination.position, 0.3f);
+            Gizmos.DrawLine(destination.position, destination.position + destination.forward * 0.8f);
         }
     }
 }

@@ -1,2 +1,17 @@
 fileFormatVersion: 2
 guid: cc16ae5fde7d0fc4cbdc65839e96cf5a
+MonoImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  defaultReferences:
+  - lockPoint: {instanceID: 0}
+  - lockedSound: {instanceID: 0}
+  - unlockSound: {instanceID: 0}
+  - openSound: {fileID: 8300000, guid: 58c80e86359f80c4fa7f764022ceb67d, type: 3}
+  - blastSound: {instanceID: 0}
+  - closeSound: {instanceID: 0}
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

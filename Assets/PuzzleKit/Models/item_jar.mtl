@@ -1,0 +1,9 @@
+newmtl glass
+Kd 0.7 0.8 0.75
+
+newmtl fluid
+Kd 0.6 0.55 0.2
+
+newmtl dark
+Kd 0.15 0.15 0.15
+
